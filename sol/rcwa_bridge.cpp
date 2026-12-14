@@ -19,6 +19,10 @@ rcwa_efficiency.csv に出力する。
   - 誘電率は複素数。時間規約 exp(-iwt) なので損失は「正」の虚部。
   - rcwadispersion を指定した材料は周波数ごとに Lorentz 式で誘電率を求める
     (rcwa/RCWADriver.cpp の epsAt と同じ式・同じ規約)。
+  - rcwashape (円・楕円) を持つ層は、周期を RcwaRaster 等分した格子の各セルで
+    形状が占める面積の割合 f を求め (rcwa/ShapeRaster)、誘電率を
+    f·eps1 + (1−f)·eps2 にする。形状が無い入力ではこの格子を足さないので、
+    従来の入力の結果はビット単位で変わらない。
 */
 
 #include "orcwa_rcwa.h"
@@ -26,6 +30,7 @@ rcwa_efficiency.csv に出力する。
 
 #include "rcwa/RCWASolver.h"
 #include "rcwa/Layer.h"
+#include "rcwa/ShapeRaster.h"
 
 #include <algorithm>
 #include <cmath>
@@ -48,14 +53,27 @@ const double C0 = 2.99792458e8;  /* 真空中の光速 [m/s] */
    要求するため、層ごとに自分の fill だけで境界を作ると、fill の違う層が
    混ざった時点で "The new layer does not match layers before!" で層が捨てられ、
    その後の solve() で落ちていた (fill が全層同じ既存サンプルでは顕在化しない)。
-   区分一定の誘電率を同じ値のセルに細分しても Fourier 係数は変わらない。 */
+   区分一定の誘電率を同じ値のセルに細分しても Fourier 係数は変わらない。
+   rcwashape の層があるときは周期を RcwaRaster 等分した境界も足す
+   (形状の層の fill は使わないので境界に入れない)。 */
+bool layerHasShape(int n)
+{
+	for (int p = 0; p < NRcwaShape; p++)
+		if (RcwaShape[p].layer == n) return true;
+	return false;
+}
+
 std::vector<double> commonEdges(double period, bool useY)
 {
 	std::vector<double> e;
 	e.push_back(0.0);
 	for (int n = 0; n < NRcwaLayer; n++) {
+		if (layerHasShape(n)) continue;
 		const double f = useY ? RcwaLayer[n].fill_y : RcwaLayer[n].fill;
 		if (f < 1.0) e.push_back(f * period);
+	}
+	if (NRcwaShape > 0) {
+		for (int i = 1; i < RcwaRaster; i++) e.push_back(period * i / RcwaRaster);
 	}
 	e.push_back(period);
 	std::sort(e.begin(), e.end());
@@ -68,9 +86,12 @@ std::vector<double> commonEdges(double period, bool useY)
 
 /* 1層 = 1 周期に eps1 の矩形 [0, fill*Λx] × [0, fill_y*Λy] が 1 つ、残りが eps2。
    fill_y = 1 なら y 方向に一様 (1D 線格子)。xe / ye は commonEdges() の境界。
+   cov が空でなければ形状の層: セル (j, i) の eps1 の面積割合 cov[j·nx + i] で
+   eps1 と eps2 を混ぜる (fill / fill_y は使わない)。
    eps は (y セル行 × x セル列) */
 Layer makeLayer(const rcwalayer_t &l, scalex e1, scalex e2,
-                const std::vector<double> &xe, const std::vector<double> &ye)
+                const std::vector<double> &xe, const std::vector<double> &ye,
+                const std::vector<double> &cov)
 {
 	const double px = xe.back(), py = ye.back();
 	Eigen::VectorXs cx(xe.size()), cy(ye.size());
@@ -80,6 +101,11 @@ Layer makeLayer(const rcwalayer_t &l, scalex e1, scalex e2,
 	for (int j = 0; j < eps.rows(); j++) {
 		const double yc = 0.5 * (ye[j] + ye[j + 1]);
 		for (int i = 0; i < eps.cols(); i++) {
+			if (!cov.empty()) {
+				const double f = cov[(size_t)j * eps.cols() + i];
+				eps(j, i) = (f >= 1.0) ? e1 : (f <= 0.0) ? e2 : f * e1 + (1.0 - f) * e2;
+				continue;
+			}
 			const double xc = 0.5 * (xe[i] + xe[i + 1]);
 			const bool in1 = (xc < l.fill * px) && (yc < l.fill_y * py);
 			eps(j, i) = in1 ? e1 : e2;
@@ -199,6 +225,29 @@ extern "C" int rcwa_run(FILE *fp_log)
 	const std::vector<double> xedges = commonEdges(RcwaPeriod, false);
 	const std::vector<double> yedges = commonEdges(RcwaPeriodY, true);
 
+	/* 形状の層の占有率 (周波数によらないので先に 1 回だけ求める) */
+	std::vector<std::vector<double>> coverage(NRcwaLayer);
+	if (NRcwaShape > 0) {
+		int nshaped = 0;
+		for (int n = 0; n < NRcwaLayer; n++) {
+			std::vector<RcwaEllipse> shapes;
+			for (int p = 0; p < NRcwaShape; p++) {
+				const rcwashape_t &q = RcwaShape[p];
+				if (q.layer != n) continue;
+				RcwaEllipse e;
+				e.cx = q.cx; e.cy = q.cy; e.rx = q.rx; e.ry = q.ry;
+				shapes.push_back(e);
+			}
+			if (shapes.empty()) continue;
+			coverage[n] = ellipseCoverage(shapes, xedges, yedges, RcwaPeriod, RcwaPeriodY);
+			nshaped++;
+		}
+		sprintf(str, "RCWA : shaped layers : %d (%d shapes, raster %dx%d, grid %dx%d cells)",
+			nshaped, NRcwaShape, RcwaRaster, RcwaRaster,
+			(int)xedges.size() - 1, (int)yedges.size() - 1);
+		monitor1(fp_log, str);
+	}
+
 	std::vector<int> stack(NRcwaLayer);
 	std::vector<scalar> thickness(NRcwaLayer);
 	for (int n = 0; n < NRcwaLayer; n++) {
@@ -274,7 +323,7 @@ extern "C" int rcwa_run(FILE *fp_log)
 		solver.disablePML();
 		for (int n = 0; n < NRcwaLayer; n++) {
 			solver.addLayer(makeLayer(RcwaLayer[n], layerEps(n, 1, omega),
-			                          layerEps(n, 2, omega), xedges, yedges));
+			                          layerEps(n, 2, omega), xedges, yedges, coverage[n]));
 		}
 		/* 斜め入射の Bloch 波数。solve() より前に設定する必要がある */
 		const double kx0 = k0 * n_inc * std::sin(thetaRad) * std::cos(phiRad);

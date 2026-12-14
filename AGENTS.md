@@ -313,6 +313,9 @@ rcwa      = <Nx> <period_x[m]> [<Ny> <period_y[m]>]
 rcwalayer = <eps1r> <eps2r> <fill> <thickness[m]> [<eps1i> <eps2i> [<fill_y>]]
 rcwaincidence = <theta[deg]> <phi[deg]>            # RCWA の入射角 (planewave より優先)
 planewave = <theta[deg]> <phi[deg]> <pol>           # 従来の書き方 (rcwaincidence が無いとき)
+rcwashape = <layer(1..)> circle  <cx[m]> <cy[m]> <r[m]>          # 層の断面の円 (2D 格子)
+rcwashape = <layer(1..)> ellipse <cx[m]> <cy[m]> <rx[m]> <ry[m]> # 楕円
+rcwaraster = <n>                                    # 形状の層の格子 (1 軸のセル数、既定 64)
 ```
 
 - **2D 格子**: `rcwa` に `Ny period_y` を足すと 2D になる (省略時は従来の 1D)。
@@ -366,8 +369,36 @@ planewave = <theta[deg]> <phi[deg]> <pol>           # 従来の書き方 (rcwain
   be>0 が損失、be<0 (利得) は入力エラー。一様層は eps1 / eps2 の両方に書く。
   Drude 金属は `ce=0, ae=ωp, be=γ`。検証は `ci/check_rcwa_ofd_dispersion.py`
   (Drude 薄膜を特性行列法と比べて 5e-10、`rcwa_metal_drude.orcwa` と 4e-9)。
-- **`.ofd` 経路の層形状は「矩形 1 つ」まで**。円柱など任意形状の 2D 格子は
-  `.orcwa` 経路 (`geometry`) が必要。
+- **円・楕円の層 (`rcwashape`)**: 形状を 1 つ以上持つ層は、形状の**和集合の内側が
+  eps1・外側が eps2** (その層の `fill` / `fill_y` は使わないが値の検査はする)。
+  円柱の柱は `eps1 = 柱, eps2 = 周囲`、穴は `eps1 = 穴, eps2 = 母材`。2D 格子専用で、
+  先頭/末尾の半無限層には置けない (均質でなければ R/T の規格化が壊れる)。半径は
+  `0 < rx ≤ Λx, 0 < ry ≤ Λy`。形状は**周期で折り返す** (中心が端の円は隣の周期にも
+  出る。中心が周期の外なら周期で寄せる) ので、六方格子は長方形セル (Λy = √3Λx) の
+  中心と角に円を 2 つ置けば書ける。分散 (`rcwadispersion`) は層の eps1/eps2 に
+  そのまま効く。
+  - 実装: ブリッジが周期を `rcwaraster` 等分した境界を全層共通の格子に足し
+    (`commonEdges()`)、各セルで形状が占める**面積の割合** f を `rcwa/ShapeRaster` で
+    求めて `f·eps1 + (1−f)·eps2` にする。形状が無い入力にはこの格子を足さないので、
+    従来の入力の結果はビット単位で変わらない (`rcwaraster` だけ書いても同じ)。
+  - 面積の割合は「x 方向は細い列に分けて中点則、y 方向は楕円の弦で厳密」と、x と y を
+    入れ替えた同じ計算の**平均**。片側だけだと x と y で誤差の出方が違い、正方格子の
+    円で法線入射の TE と TM が 1e-6 ずれた (C4 対称の破れ)。平均すると x ↔ y の
+    入れ替えが厳密に転置になる。
+  - `.orcwa` 経路 (`RCWADriver` の `N_CURVED_CELLS`) はセル中心の判定による階段近似。
+    面積加重は Fourier 係数が格子に対して **2 次**で収束する (円の係数の解析解
+    `2f·J1(Gr)/(Gr)` との差: 64 等分 2.2e-4、128 等分 5.6e-5。階段近似は 1 次で
+    不規則、128 等分で 7e-4)。
+  - コスト: 層の Fourier 変換は (格子のセル数)² に比例する。既定 64 等分で
+    Nx = Ny = 4 の 1 周波数が 0.5 秒程度。`rcwaraster` は 4..1024。
+  - 検証は `tests/test_rcwa_input.cpp` の `test_shape_raster` (面積・折り返し・
+    和集合・転置・Fourier 係数の解析解と 2 次収束) と `ci/check_rcwa_ofd_shapes.py`
+    (周期を覆う円 = eps1 の一様層、極小の円 = eps2 の一様層、C4 で TE = TM、
+    角と中心の円が一致、楕円の 90° 回転で TE ↔ TM、柱・穴・楕円・矩形層との混在で
+    R+T=1、損失で吸収、`rcwaraster` の単調収束、六方格子、入力エラー)。
+- `.ofd` 経路の層形状は矩形 1 つ (`fill` / `fill_y`) か円・楕円の和集合
+  (`rcwashape`)。それ以外の形 (多角形、z 方向に変わる形状) は `.orcwa` 経路
+  (`geometry`) が必要。
 
 ## `.orcwa` 入力の要点
 
