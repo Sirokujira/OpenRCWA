@@ -22,6 +22,9 @@ rcwapole_t   *RcwaPole = NULL;
 double       RcwaTheta = 0;
 double       RcwaPhi = 0;
 int          IRcwaIncidence = 0;
+int          NRcwaShape = 0;
+rcwashape_t  *RcwaShape = NULL;
+int          RcwaRaster = 64;
 
 
 int input_data(FILE *fp)
@@ -91,6 +94,10 @@ int input_data(FILE *fp)
 	RcwaTheta = 0;
 	RcwaPhi = 0;
 	IRcwaIncidence = 0;
+	NRcwaShape = 0;
+	RcwaShape = NULL;
+	RcwaRaster = 64;
+	int iRcwaRaster = 0;
 
 	// read
 
@@ -495,6 +502,37 @@ int input_data(FILE *fp)
 			RcwaTheta = atof(token[2]);
 			RcwaPhi   = atof(token[3]);
 		}
+		else if (!strcmp(strkey, "rcwashape")) {
+			/* rcwashape = <layer(1..)> circle  <cx> <cy> <r>
+			   rcwashape = <layer(1..)> ellipse <cx> <cy> <rx> <ry>  [m] */
+			const int circle  = (ntoken >= 4) && !strcmp(token[3], "circle");
+			const int ellipse = (ntoken >= 4) && !strcmp(token[3], "ellipse");
+			if ((!circle && !ellipse) || (circle && (ntoken != 7)) ||
+			    (ellipse && (ntoken != 8))) {
+				printf("*** invalid rcwashape data #%d"
+				       " (layer circle cx cy r | layer ellipse cx cy rx ry)\n",
+				       NRcwaShape + 1);
+				return 1;
+			}
+			RcwaShape = (rcwashape_t *)realloc(RcwaShape, (NRcwaShape + 1) * sizeof(rcwashape_t));
+			rcwashape_t *s = &RcwaShape[NRcwaShape];
+			s->layer = atoi(token[2]) - 1;
+			s->type  = RCWA_SHAPE_ELLIPSE;
+			s->cx    = atof(token[4]);
+			s->cy    = atof(token[5]);
+			s->rx    = atof(token[6]);
+			s->ry    = circle ? s->rx : atof(token[7]);
+			NRcwaShape++;
+		}
+		else if (!strcmp(strkey, "rcwaraster")) {
+			/* rcwaraster = <n> : 形状層の格子の 1 軸あたりのセル数 */
+			if (ntoken != 3) {
+				printf(errfmt2, strkey);
+				return 1;
+			}
+			iRcwaRaster = 1;
+			RcwaRaster = atoi(token[2]);
+		}
 		else if (!strcmp(strkey, "rcwadispersion")) {
 			/* rcwadispersion = <layer(1..)> <side(1|2)> <einf> <ae> <be> <ce> */
 			if (ntoken != 8) {
@@ -565,6 +603,10 @@ int input_data(FILE *fp)
 	}
 	if (IRcwaIncidence && (NRcwaLayer == 0)) {
 		printf("%s\n", "*** rcwaincidence needs rcwalayer data");
+		return 1;
+	}
+	if ((NRcwaShape > 0 || iRcwaRaster) && (NRcwaLayer == 0)) {
+		printf("%s\n", "*** rcwashape/rcwaraster needs rcwalayer data");
 		return 1;
 	}
 	if (NRcwaLayer > 0) {
@@ -650,6 +692,33 @@ int input_data(FILE *fp)
 			if (q->be < 0) {
 				printf("*** rcwadispersion #%d has negative be"
 				       " (gain medium; loss must be positive for exp(-iwt))\n", p + 1);
+				return 1;
+			}
+		}
+		/* 上限は共通格子のセル数 (層の Fourier 変換のコストは nx²·ny²) */
+		if ((RcwaRaster < 4) || (RcwaRaster > 1024)) {
+			printf("%s\n", "*** rcwaraster must be within 4..1024");
+			return 1;
+		}
+		for (int p = 0; p < NRcwaShape; p++) {
+			const rcwashape_t *q = &RcwaShape[p];
+			if (!rcwa2d) {
+				printf("*** rcwashape #%d needs a 2D grating"
+				       " (rcwa = Nx period_x Ny period_y)\n", p + 1);
+				return 1;
+			}
+			/* 両端は半無限媒質で、均質でなければならない (R/T の規格化の前提) */
+			if ((q->layer <= 0) || (q->layer >= NRcwaLayer - 1)) {
+				printf("*** invalid rcwashape layer #%d (must be 2..%d;"
+				       " the first and last layers are semi-infinite)\n",
+				       p + 1, NRcwaLayer - 1);
+				return 1;
+			}
+			if (!isfinite(q->cx) || !isfinite(q->cy) ||
+			    !(q->rx > 0) || !(q->ry > 0) ||
+			    (q->rx > RcwaPeriod) || (q->ry > RcwaPeriodY)) {
+				printf("*** invalid rcwashape data #%d"
+				       " (0 < rx <= period_x, 0 < ry <= period_y)\n", p + 1);
 				return 1;
 			}
 		}

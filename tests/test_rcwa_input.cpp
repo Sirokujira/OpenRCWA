@@ -40,6 +40,7 @@
 #include <algorithm>
 #include <cassert>
 #include <cmath>
+#include <complex>
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
@@ -56,6 +57,7 @@
 #include "rcwa/RCWADriver.h"
 #include "rcwa/RCWASolver.h"
 #include "rcwa/Layer.h"
+#include "rcwa/ShapeRaster.h"
 
 // ============================================================
 // ヘルパー
@@ -2177,6 +2179,183 @@ static void test_material_mu_keyword()
 }
 
 // ============================================================
+// 円・楕円の占有率 (rcwa/ShapeRaster — .ofd の rcwashape が使う)
+//   1. 面積: Σ f·セル面積 = πr² (中心の円 / 角で 4 つに割れる円 / 不均一格子)
+//   2. 周期の折り返し: 角 (0, 0) の円の占有率は、中心 (Λ/2, Λ/2) の円を
+//      R/2 セルずらしたものと一致する
+//   3. 和集合: 重なる 2 円の面積 = 2πr² − レンズ
+//   4. x ↔ y: 楕円 (rx, ry) の占有率の転置 = 楕円 (ry, rx)
+//   5. Fourier 係数: 円 (半径 r, 周期 Λ の正方格子) の解析解
+//        c_mn = 2·(πr²/Λ²)·J1(G r)/(G r)·exp(−i G·c),  G = 2π√(m²+n²)/Λ
+//      (J1 は libc++ に std::cyl_bessel_j が無いので積分表示で求める)
+// ============================================================
+namespace {
+
+// J1(x) = (1/π) ∫_0^π cos(τ − x sinτ) dτ  (Simpson)
+double besselJ1(double x)
+{
+    const int n = 2000;
+    const double h = M_PI / n;
+    double s = 0;
+    for (int k = 0; k <= n; ++k) {
+        const double t = k * h;
+        const double w = (k == 0 || k == n) ? 1 : (k % 2 ? 4 : 2);
+        s += w * std::cos(t - x * std::sin(t));
+    }
+    return s * h / 3 / M_PI;
+}
+
+std::vector<double> uniformEdges(double p, int n)
+{
+    std::vector<double> e(n + 1);
+    for (int i = 0; i <= n; ++i) e[i] = p * i / n;
+    return e;
+}
+
+double coveredArea(const std::vector<double>& cov, const std::vector<double>& xe,
+                   const std::vector<double>& ye)
+{
+    const size_t nx = xe.size() - 1;
+    double a = 0;
+    for (size_t j = 0; j + 1 < ye.size(); ++j)
+        for (size_t i = 0; i < nx; ++i)
+            a += cov[j * nx + i] * (xe[i + 1] - xe[i]) * (ye[j + 1] - ye[j]);
+    return a;
+}
+
+// 区分一定の占有率の Fourier 係数 (1/Λx Λy) ∫∫ f exp(−i(Gx x + Gy y))
+std::complex<double> coverageFourier(const std::vector<double>& cov,
+                                     const std::vector<double>& xe,
+                                     const std::vector<double>& ye, int m, int n)
+{
+    const double px = xe.back(), py = ye.back();
+    const double gx = 2 * M_PI * m / px, gy = 2 * M_PI * n / py;
+    // ∫_a^b exp(−i g t) dt
+    auto seg = [](double g, double a, double b) -> std::complex<double> {
+        if (g == 0) return b - a;
+        const std::complex<double> I(0, 1);
+        return (std::exp(-I * g * b) - std::exp(-I * g * a)) / (-I * g);
+    };
+    const size_t nx = xe.size() - 1;
+    std::complex<double> c = 0;
+    for (size_t j = 0; j + 1 < ye.size(); ++j) {
+        const std::complex<double> sy = seg(gy, ye[j], ye[j + 1]);
+        for (size_t i = 0; i < nx; ++i) {
+            const double f = cov[j * nx + i];
+            if (f != 0) c += f * seg(gx, xe[i], xe[i + 1]) * sy;
+        }
+    }
+    return c / (px * py);
+}
+
+}  // namespace
+
+static void test_shape_raster()
+{
+    static const char* name = "test_shape_raster";
+    int prev_fails = g_fails;
+
+    const double L = 1.0, r = 0.3;
+    const int R = 64;
+    const std::vector<double> e = uniformEdges(L, R);
+
+    RcwaEllipse c;
+    c.cx = 0.5; c.cy = 0.5; c.rx = r; c.ry = r;
+    const std::vector<double> mid = ellipseCoverage({c}, e, e, L, L);
+    CHECK(std::fabs(coveredArea(mid, e, e) - M_PI * r * r) < 1e-5,
+          "circle area (centered) " << coveredArea(mid, e, e) << " vs " << M_PI * r * r);
+    bool inRange = true;
+    for (double v : mid) inRange = inRange && (v >= 0.0) && (v <= 1.0);
+    CHECK(inRange, "coverage within [0, 1]");
+
+    // 角の円 (周期で 4 つに割れる) = 中心の円を R/2 セルずらしたもの
+    RcwaEllipse k = c;
+    k.cx = 0; k.cy = 0;
+    const std::vector<double> cor = ellipseCoverage({k}, e, e, L, L);
+    double dshift = 0;
+    for (int j = 0; j < R; ++j)
+        for (int i = 0; i < R; ++i)
+            dshift = std::max(dshift, std::fabs(cor[j * R + i] -
+                              mid[((j + R / 2) % R) * R + (i + R / 2) % R]));
+    CHECK(dshift < 1e-12, "corner circle = centered circle shifted (diff " << dshift << ")");
+    // 周期外の中心も折り返す (cx = Λ + 0.5 ≡ 0.5)
+    RcwaEllipse w = c;
+    w.cx = 1.5; w.cy = -0.5;
+    const std::vector<double> wr = ellipseCoverage({w}, e, e, L, L);
+    double dwrap = 0;
+    for (size_t q = 0; q < wr.size(); ++q) dwrap = std::max(dwrap, std::fabs(wr[q] - mid[q]));
+    CHECK(dwrap < 1e-12, "center outside the period wraps (diff " << dwrap << ")");
+
+    // 不均一な格子 (矩形層の fill 境界が混ざった共通格子) でも面積が合う
+    std::vector<double> xn = e;
+    xn.push_back(0.123); xn.push_back(0.777);
+    std::sort(xn.begin(), xn.end());
+    const std::vector<double> nu = ellipseCoverage({c}, xn, e, L, L);
+    CHECK(std::fabs(coveredArea(nu, xn, e) - M_PI * r * r) < 1e-5,
+          "circle area (non-uniform grid) " << coveredArea(nu, xn, e));
+
+    // 和集合: 中心間距離 d の 2 円
+    {
+        const double d = 0.3;
+        RcwaEllipse a = c, b = c;
+        a.cx = 0.5 - d / 2; b.cx = 0.5 + d / 2;
+        const double lens = 2 * r * r * std::acos(d / (2 * r)) - 0.5 * d * std::sqrt(4 * r * r - d * d);
+        const double area = coveredArea(ellipseCoverage({a, b}, e, e, L, L), e, e);
+        CHECK(std::fabs(area - (2 * M_PI * r * r - lens)) < 1e-4,
+              "union of two circles " << area << " vs " << 2 * M_PI * r * r - lens);
+    }
+
+    // 楕円: 面積 π rx ry、x ↔ y の入れ替え = 転置 (厳密)
+    {
+        RcwaEllipse a;
+        a.cx = 0.4; a.cy = 0.55; a.rx = 0.35; a.ry = 0.2;
+        RcwaEllipse b;
+        b.cx = 0.55; b.cy = 0.4; b.rx = 0.2; b.ry = 0.35;
+        const std::vector<double> ca = ellipseCoverage({a}, e, e, L, L);
+        const std::vector<double> cb = ellipseCoverage({b}, e, e, L, L);
+        CHECK(std::fabs(coveredArea(ca, e, e) - M_PI * 0.35 * 0.2) < 1e-5,
+              "ellipse area " << coveredArea(ca, e, e));
+        double dt = 0;
+        for (int j = 0; j < R; ++j)
+            for (int i = 0; i < R; ++i)
+                dt = std::max(dt, std::fabs(ca[j * R + i] - cb[i * R + j]));
+        CHECK(dt < 1e-14, "ellipse (rx, ry) transposed = (ry, rx) (diff " << dt << ")");
+        // 周期いっぱいの楕円 (rx = Λx) も受け付け、面積は周期の内側で数える
+        RcwaEllipse f;
+        f.cx = 0.5; f.cy = 0.5; f.rx = 1.0; f.ry = 1.0;
+        const std::vector<double> cf = ellipseCoverage({f}, e, e, L, L);
+        CHECK(std::fabs(coveredArea(cf, e, e) - 1.0) < 1e-12, "circle r = period covers the cell");
+    }
+
+    // Fourier 係数 vs 解析解 (中心 (0.5, 0.5) の位相 exp(−iπ(m+n)) = (−1)^(m+n))。
+    // 面積加重は格子に対して 2 次で収束する (実測 R=64: 2.2e-4, R=128: 5.6e-5)。
+    // 中心判定の階段近似は 1 次で不規則 (R=128 で 7e-4)
+    {
+        auto worstErr = [&](int Rn) {
+            const std::vector<double> e2 = uniformEdges(L, Rn);
+            const std::vector<double> cv = ellipseCoverage({c}, e2, e2, L, L);
+            const int mn[][2] = {{0, 0}, {1, 0}, {0, 1}, {1, 1}, {2, 1}, {3, 0}};
+            double worst = 0;
+            for (const auto& q : mn) {
+                const double G = 2 * M_PI * std::sqrt(double(q[0] * q[0] + q[1] * q[1])) / L;
+                const double fa = M_PI * r * r / (L * L);
+                const double amp = (G == 0) ? fa : 2 * fa * besselJ1(G * r) / (G * r);
+                const double sign = ((q[0] + q[1]) % 2) ? -1.0 : 1.0;
+                worst = std::max(worst, std::abs(coverageFourier(cv, e2, e2, q[0], q[1]) - sign * amp));
+            }
+            return worst;
+        };
+        const double e64 = worstErr(64), e128 = worstErr(128);
+        CHECK(e128 < 1e-4, "circle Fourier coefficients vs 2f J1(Gr)/(Gr): max err " << e128);
+        CHECK(e64 / e128 > 3.0, "second-order convergence of the coverage (err 64: " << e64
+              << ", 128: " << e128 << ")");
+    }
+
+    if (g_fails == prev_fails) std::cout << "PASS: " << name << "\n";
+    else                       std::cout << "FAIL: " << name << "\n";
+}
+
+// ============================================================
 // main
 // ============================================================
 int main()
@@ -2221,6 +2400,7 @@ int main()
     test_device_image_output();
     test_magnetic_material();
     test_material_mu_keyword();
+    test_shape_raster();
 
     std::cout << "======================================\n";
     if (g_fails == 0)

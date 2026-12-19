@@ -624,7 +624,8 @@ endif()
 # ============================================================
 # CTest: RCWA の回帰テスト (ctest --test-dir build で実行)
 #   rcwa_unit         : test_rcwa_input (.orcwa パーサ / ドライバ / 場出力)
-#   rcwa_ofd_*        : .ofd 経路 (orcwa 内蔵ブリッジ) の 2D 格子・分散・次数別効率
+#   rcwa_ofd_*        : .ofd 経路 (orcwa 内蔵ブリッジ) の 2D 格子・分散・次数別効率・
+#                       入射角・円/楕円の層
 #   rcwa_core_integrators : core/ の積分器 (解析解・収束・積分器どうしの一致)。
 #                       WITH_RCWA_LEGACY_TESTS (MSVC では OFF) のときだけ
 # .ofd 経路のテストは Python 3 のスクリプト (ci/check_rcwa_ofd_*.py) で、
@@ -651,6 +652,9 @@ if(WITH_RCWA)
                     --orcwa $<TARGET_FILE:orcwa>)
         add_test(NAME rcwa_ofd_incidence
             COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/ci/check_rcwa_ofd_incidence.py
+                    --orcwa $<TARGET_FILE:orcwa>)
+        add_test(NAME rcwa_ofd_shapes
+            COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/ci/check_rcwa_ofd_shapes.py
                     --orcwa $<TARGET_FILE:orcwa>)
     else()
         message(STATUS "Python 3 が見つからないので .ofd 経路の RCWA テスト (ctest) は登録しません")

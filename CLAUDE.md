@@ -82,8 +82,12 @@ ctest --test-dir build
   **厚みは物理長** (γ = k0·neff スケーリング前提)。誘電率の虚部は省略可
   (正 = 損失、実部が負の金属も可)。`planewave` の pol は無視され、TE/TM 両方を
   常に出力する。分散材料は `rcwadispersion = <layer> <side(1|2)> <einf> <ae> <be> <ce>`
-  (`.orcwa` の `material_dispersion` と同じ式・意味付け)。`.ofd` 経路の層形状は
-  矩形 1 つまで (円柱など任意形状は `.orcwa` + `orcwa_rcwa`)。2D / 分散の検証は `ci/check_rcwa_ofd2d.py` / `ci/check_rcwa_ofd_dispersion.py`。
+  (`.orcwa` の `material_dispersion` と同じ式・意味付け)。円・楕円の層は
+  `rcwashape = <layer> circle <cx> <cy> <r>` / `... ellipse <cx> <cy> <rx> <ry>`
+  (2D 格子のみ、内側 eps1・外側 eps2、周期で折り返し、複数で和集合。境界セルは
+  面積加重 `rcwa/ShapeRaster`、格子は `rcwaraster` 等分 = 既定 64。形状が無ければ
+  格子を足さず従来とビット一致。検証 `ci/check_rcwa_ofd_shapes.py`)。多角形など
+  その他の形は `.orcwa` + `orcwa_rcwa`。2D / 分散の検証は `ci/check_rcwa_ofd2d.py` / `ci/check_rcwa_ofd_dispersion.py`。
   回折次数ごとの効率は `rcwa_orders.csv` と HDF5 の `/rcwa/R_orders`・`T_orders`
   (検証 `ci/check_rcwa_ofd_orders.py`)。GUI が読む `rcwa_efficiency.csv` の 6 列は変えない。
 - 固有値ソルバーは `rcwa/MKLEigenSolver.hpp` の 3 分岐
