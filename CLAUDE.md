@@ -90,7 +90,9 @@ ctest --test-dir build
   格子を足さず従来とビット一致。検証 `ci/check_rcwa_ofd_shapes.py`)。多角形など
   その他の形は `.orcwa` + `orcwa_rcwa`。2D / 分散の検証は `ci/check_rcwa_ofd2d.py` / `ci/check_rcwa_ofd_dispersion.py`。
   回折次数ごとの効率は `rcwa_orders.csv` と HDF5 の `/rcwa/R_orders`・`T_orders`
-  (検証 `ci/check_rcwa_ofd_orders.py`)。GUI が読む `rcwa_efficiency.csv` の 6 列は変えない。
+  (検証 `ci/check_rcwa_ofd_orders.py`)。位相つきの複素振幅は `rcwa_amplitudes.csv`
+  (基準は反射 = 最初・透過 = 最後の界面。検証 `ci/check_rcwa_ofd_amplitudes.py`)。
+  GUI が読む `rcwa_efficiency.csv` の 6 列は変えない。
 - 固有値ソルバーは `rcwa/MKLEigenSolver.hpp` の 3 分岐
   (MKL / LAPACKE / Eigen フォールバック)。**±m 次数の縮退固有値**で
   固有ベクトル基底が不良条件になり回折効率が発散する事象があるため、

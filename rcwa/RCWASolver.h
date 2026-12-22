@@ -166,7 +166,9 @@ public:
 		int trnLayerType,
 		scalar k0,
 		Eigen::VectorXs& REF,
-		Eigen::VectorXs& TRN);
+		Eigen::VectorXs& TRN,
+		Eigen::VectorXcs* rAmp = nullptr,   // 次数別の複素振幅 [Ex; Ey; Ez]
+		Eigen::VectorXcs* tAmp = nullptr);  // (3·nDim。省略可、単位振幅の入射に対する比)
 
 	bool isLayerSolved() const { return isLayerSolved_; }
 	bool isInterfaceSolved() const { return isInterfaceSolved_; }

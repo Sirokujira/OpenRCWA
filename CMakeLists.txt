@@ -650,6 +650,9 @@ if(WITH_RCWA)
         add_test(NAME rcwa_ofd_orders
             COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/ci/check_rcwa_ofd_orders.py
                     --orcwa $<TARGET_FILE:orcwa>)
+        add_test(NAME rcwa_ofd_amplitudes
+            COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/ci/check_rcwa_ofd_amplitudes.py
+                    --orcwa $<TARGET_FILE:orcwa>)
         add_test(NAME rcwa_ofd_incidence
             COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/ci/check_rcwa_ofd_incidence.py
                     --orcwa $<TARGET_FILE:orcwa>)

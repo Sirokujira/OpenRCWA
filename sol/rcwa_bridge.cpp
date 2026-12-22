@@ -301,6 +301,20 @@ extern "C" int rcwa_run(FILE *fp_log)
 		return 1;
 	}
 	fprintf(ord, "frequency[Hz],lambda[m],pol,m,n,R,T\n");
+	/* 回折次数ごとの複素電場振幅 (位相つき)。入射は 3D 振幅 1、位相の基準は
+	   反射が最初の界面・透過が最後の界面での xy 原点。時間規約 exp(-iwt) なので
+	   進むほど位相は増える。書く次数は rcwa_orders.csv と同じ */
+	const char ampname[] = "rcwa_amplitudes.csv";
+	FILE *amp = fopen(ampname, "w");
+	if (amp == NULL) {
+		printf("*** file %s open error.\n", ampname);
+		fclose(csv);
+		fclose(ord);
+		return 1;
+	}
+	fprintf(amp, "frequency[Hz],lambda[m],pol,m,n,"
+		"rx_re,rx_im,ry_re,ry_im,rz_re,rz_im,"
+		"tx_re,tx_im,ty_re,ty_im,tz_re,tz_im\n");
 	const int nOrdX = 2 * NRcwaHarmonics + 1;
 	const int nOrdY = 2 * NRcwaHarmonicsY + 1;
 	const size_t nOrd = (size_t)nOrdX * (size_t)nOrdY;
@@ -374,13 +388,15 @@ extern "C" int rcwa_run(FILE *fp_log)
 
 		/* 法線入射では TE = E//y (格子溝方向)、TM = E//x に退化する */
 		double R[2], T[2];
+		Eigen::VectorXcs rAmp[2], tAmp[2];
 		for (int pol = 0; pol < 2; pol++) {
 			const double px = (pol == 0) ? teX : tmX;
 			const double py = (pol == 0) ? teY : tmY;
 			Eigen::VectorXcs cInc;
 			solver.generateHorizontalPlaneWave(px, py, 0, cInc);
 			Eigen::VectorXs REF, TRN;
-			solver.scatterPlaneWave(cInc, 0, NRcwaLayer - 1, k0, REF, TRN);
+			solver.scatterPlaneWave(cInc, 0, NRcwaLayer - 1, k0, REF, TRN,
+			                        &rAmp[pol], &tAmp[pol]);
 			R[pol] = REF.sum();
 			T[pol] = TRN.sum();
 			if (((size_t)REF.size() == nOrd) && ((size_t)TRN.size() == nOrd)) {
@@ -400,6 +416,20 @@ extern "C" int rcwa_run(FILE *fp_log)
 				const int n = (int)(k % (size_t)nOrdY) - NRcwaHarmonicsY;
 				fprintf(ord, "%.8e,%.8e,%s,%d,%d,%.8e,%.8e\n", freq, lambda,
 					(pol == 0) ? "TE" : "TM", m, n, ordR[base + k], ordT[base + k]);
+				if ((rAmp[pol].size() != (Eigen::Index)(3 * nOrd)) ||
+				    (tAmp[pol].size() != (Eigen::Index)(3 * nOrd))) continue;
+				fprintf(amp, "%.8e,%.8e,%s,%d,%d", freq, lambda,
+					(pol == 0) ? "TE" : "TM", m, n);
+				/* 伝搬しない側は効率と同じく 0 */
+				for (int c = 0; c < 3; c++) {
+					const scalex v = propR[k] ? rAmp[pol]((Eigen::Index)(c * nOrd + k)) : scalex(0);
+					fprintf(amp, ",%.8e,%.8e", (double)v.real(), (double)v.imag());
+				}
+				for (int c = 0; c < 3; c++) {
+					const scalex v = propT[k] ? tAmp[pol]((Eigen::Index)(c * nOrd + k)) : scalex(0);
+					fprintf(amp, ",%.8e,%.8e", (double)v.real(), (double)v.imag());
+				}
+				fprintf(amp, "\n");
 			}
 		}
 
@@ -440,9 +470,10 @@ extern "C" int rcwa_run(FILE *fp_log)
 
 	fclose(csv);
 	fclose(ord);
+	fclose(amp);
 
 	if (!ierr) {
-		sprintf(str, "output : %s, %s", csvname, ordname);
+		sprintf(str, "output : %s, %s, %s", csvname, ordname, ampname);
 		monitor1(fp_log, str);
 
 		/* GUI 表示用の HDF5。CSV と並行して出力する (既存の流れは変えない)。
