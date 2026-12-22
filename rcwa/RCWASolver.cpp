@@ -1795,7 +1795,9 @@ void RCWASolver::scatterPlaneWave(
 	int trnLayerType,
 	scalar k0,
 	VectorXs& REF,
-	VectorXs& TRN)
+	VectorXs& TRN,
+	VectorXcs* rAmp,
+	VectorXcs* tAmp)
 {
 	if (!isScatterMatrixSolved_)
 	{
@@ -1864,6 +1866,17 @@ void RCWASolver::scatterPlaneWave(
 
 	// rz = Kzref.cwiseInverse().asDiagonal() * (Kx_.asDiagonal() * rx + Ky_.asDiagonal() * ry);
 	// tz = Kztrn.cwiseInverse().asDiagonal() * (Kx_.asDiagonal() * tx + Ky_.asDiagonal() * ty);
+
+	// 複素振幅。上の rz / tz は |·|² にしか使わないので符号がガウス則
+	// (kx·Ex + ky·Ey + kz·Ez = 0 → Ez = −(kx·Ex + ky·Ey)/kz) と逆。ここで直す。
+	if (rAmp) {
+		rAmp->resize(3 * nDim);
+		*rAmp << rx, ry, -rz;
+	}
+	if (tAmp) {
+		tAmp->resize(3 * nDim);
+		*tAmp << tx, ty, -tz;
+	}
 
 	VectorXs r, t;
 	r.resize(nDim);

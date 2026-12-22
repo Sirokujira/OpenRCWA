@@ -136,6 +136,7 @@ frequency1 = 4.3e14 7.5e14 16
 |---|---|
 | `rcwa_efficiency.csv` | `frequency[Hz],lambda[m],R_TE,T_TE,R_TM,T_TM` (全次数の合計) |
 | `rcwa_orders.csv` | `frequency[Hz],lambda[m],pol,m,n,R,T` (伝搬する回折次数ごと) |
+| `rcwa_amplitudes.csv` | 同じ次数ごとの複素電場振幅 `rx,ry,rz,tx,ty,tz` (`_re,_im`)。位相の基準は反射が最初・透過が最後の界面 |
 | `time_series_data.h5` | `/rcwa/spectrum` と `/rcwa/R_orders`・`T_orders` ほか (GUI 表示用) |
 
 サンプルは `data/sample/` (`grating.ofd`, `rcwa_oblique.ofd`, `rcwa_metal.ofd`,
@@ -146,7 +147,7 @@ frequency1 = 4.3e14 7.5e14 16
 RCWA の回帰テストは CTest に登録してあります:
 
 ```sh
-ctest --test-dir build    # test_rcwa_input + core/ 積分器 + .ofd 経路 (2D / 分散 / 次数別効率 / 入射角 / 円・楕円・矩形)
+ctest --test-dir build    # test_rcwa_input + core/ 積分器 + .ofd 経路 (2D / 分散 / 次数別効率 / 複素振幅 / 入射角 / 円・楕円・矩形)
 ```
 
 ### FDTD モード
