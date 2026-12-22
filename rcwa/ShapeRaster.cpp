@@ -1,4 +1,4 @@
-// ShapeRaster.cpp — 円・楕円の占有率 (ShapeRaster.h を参照)
+// ShapeRaster.cpp — 円・楕円・矩形の占有率 (ShapeRaster.h を参照)
 #include "rcwa/ShapeRaster.h"
 
 #include <algorithm>
@@ -49,12 +49,12 @@ std::vector<double> scanColumns(const std::vector<RcwaEllipse>& shapes,
         if (dx <= 0) continue;
         for (int c = 0; c < sub; ++c) {
             const double x = x0 + (c + 0.5) * dx / sub;   // 列の中点
-            // この列で各形状が占める y 区間 (楕円の弦)
+            // この列で各形状が占める y 区間 (楕円の弦、矩形は全高)
             iv.clear();
             for (const RcwaEllipse& e : img) {
                 const double u = (x - e.cx) / e.rx;
                 if (u <= -1.0 || u >= 1.0) continue;
-                const double h = e.ry * std::sqrt(1.0 - u * u);
+                const double h = e.rect ? e.ry : e.ry * std::sqrt(1.0 - u * u);
                 iv.emplace_back(e.cy - h, e.cy + h);
             }
             if (iv.empty()) continue;

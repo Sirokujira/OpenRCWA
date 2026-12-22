@@ -120,11 +120,12 @@ rcwalayer = 2.25 2.25 0.5 0
 #   方位。TE/TM の両方を出力する。従来の planewave = θ φ pol も使える
 #   (pol は無視。rcwaincidence があればそちらが優先)
 rcwaincidence = 0 0
-# 円・楕円の層 (任意、2D 格子のみ): 形状の内側が eps1、外側が eps2 (fill は使わない)
+# 円・楕円・矩形の層 (任意、2D 格子のみ): 形状の内側が eps1、外側が eps2 (fill は使わない)
 #   rcwashape = <layer> circle  <cx[m]> <cy[m]> <r[m]>
 #   rcwashape = <layer> ellipse <cx[m]> <cy[m]> <rx[m]> <ry[m]>
+#   rcwashape = <layer> rect    <cx[m]> <cy[m]> <wx[m]> <wy[m]>  (全幅。十字は 2 つ書く)
 #   周期で折り返す (端の円は隣にも出る)。同じ層に複数書くと和集合。
-#   rcwaraster = <n> で形状の層の格子 (1 軸のセル数、既定 64) を変えられる
+#   rcwaraster = <n> で円・楕円の層の格子 (1 軸のセル数、既定 64) を変えられる
 # 波長は frequency1 から lambda = c/f で決まる
 frequency1 = 4.3e14 7.5e14 16
 ```
@@ -139,13 +140,13 @@ frequency1 = 4.3e14 7.5e14 16
 
 サンプルは `data/sample/` (`grating.ofd`, `rcwa_oblique.ofd`, `rcwa_metal.ofd`,
 `rcwa_rect2d.ofd`, `rcwa_drude_film.ofd` ほか。期待値は `AGENTS.md`)。
-多角形など円・楕円以外の層・磁性材料・任意偏波・断面場の出力は `.orcwa` +
+多角形など円・楕円・矩形以外の層・磁性材料・任意偏波・断面場の出力は `.orcwa` +
 `orcwa_rcwa` を使います。
 
 RCWA の回帰テストは CTest に登録してあります:
 
 ```sh
-ctest --test-dir build    # test_rcwa_input + core/ 積分器 + .ofd 経路 (2D / 分散 / 次数別効率 / 入射角 / 円・楕円)
+ctest --test-dir build    # test_rcwa_input + core/ 積分器 + .ofd 経路 (2D / 分散 / 次数別効率 / 入射角 / 円・楕円・矩形)
 ```
 
 ### FDTD モード
@@ -168,7 +169,7 @@ grep "normal end" orcwa.log
 ## 今後の課題
 
 1. RCWA モード: 入射角の掃引はカーネル 1 回につき 1 角度 (GUI が角度ごとに
-   orcwa を実行する)。`.ofd` 経路の層は矩形と円・楕円まで (多角形など
+   orcwa を実行する)。`.ofd` 経路の層は矩形・円・楕円とその和集合まで (多角形など
    その他の形は `.orcwa` 経路で対応)
 2. `core/` の積分器は `test_core_integrators` (解析解・収束・積分器どうしの一致、
    許容値つき、CTest 登録済み) で回帰を見ている。`test_cpu` / `test_gds_cpu` など

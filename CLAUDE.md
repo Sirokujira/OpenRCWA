@@ -82,8 +82,9 @@ ctest --test-dir build
   **厚みは物理長** (γ = k0·neff スケーリング前提)。誘電率の虚部は省略可
   (正 = 損失、実部が負の金属も可)。`planewave` の pol は無視され、TE/TM 両方を
   常に出力する。分散材料は `rcwadispersion = <layer> <side(1|2)> <einf> <ae> <be> <ce>`
-  (`.orcwa` の `material_dispersion` と同じ式・意味付け)。円・楕円の層は
-  `rcwashape = <layer> circle <cx> <cy> <r>` / `... ellipse <cx> <cy> <rx> <ry>`
+  (`.orcwa` の `material_dispersion` と同じ式・意味付け)。円・楕円・矩形の層は
+  `rcwashape = <layer> circle <cx> <cy> <r>` / `... ellipse <cx> <cy> <rx> <ry>` /
+  `... rect <cx> <cy> <wx> <wy>` (全幅。辺を格子に足すので厳密。十字は 2 つ)
   (2D 格子のみ、内側 eps1・外側 eps2、周期で折り返し、複数で和集合。境界セルは
   面積加重 `rcwa/ShapeRaster`、格子は `rcwaraster` 等分 = 既定 64。形状が無ければ
   格子を足さず従来とビット一致。検証 `ci/check_rcwa_ofd_shapes.py`)。多角形など
