@@ -504,24 +504,31 @@ int input_data(FILE *fp)
 		}
 		else if (!strcmp(strkey, "rcwashape")) {
 			/* rcwashape = <layer(1..)> circle  <cx> <cy> <r>
-			   rcwashape = <layer(1..)> ellipse <cx> <cy> <rx> <ry>  [m] */
+			   rcwashape = <layer(1..)> ellipse <cx> <cy> <rx> <ry>  [m]
+			   rcwashape = <layer(1..)> rect    <cx> <cy> <wx> <wy>  [m] (全幅) */
 			const int circle  = (ntoken >= 4) && !strcmp(token[3], "circle");
 			const int ellipse = (ntoken >= 4) && !strcmp(token[3], "ellipse");
-			if ((!circle && !ellipse) || (circle && (ntoken != 7)) ||
-			    (ellipse && (ntoken != 8))) {
+			const int rect    = (ntoken >= 4) && !strcmp(token[3], "rect");
+			if ((!circle && !ellipse && !rect) || (circle && (ntoken != 7)) ||
+			    ((ellipse || rect) && (ntoken != 8))) {
 				printf("*** invalid rcwashape data #%d"
-				       " (layer circle cx cy r | layer ellipse cx cy rx ry)\n",
+				       " (layer circle cx cy r | layer ellipse cx cy rx ry |"
+				       " layer rect cx cy wx wy)\n",
 				       NRcwaShape + 1);
 				return 1;
 			}
 			RcwaShape = (rcwashape_t *)realloc(RcwaShape, (NRcwaShape + 1) * sizeof(rcwashape_t));
 			rcwashape_t *s = &RcwaShape[NRcwaShape];
 			s->layer = atoi(token[2]) - 1;
-			s->type  = RCWA_SHAPE_ELLIPSE;
+			s->type  = rect ? RCWA_SHAPE_RECT : RCWA_SHAPE_ELLIPSE;
 			s->cx    = atof(token[4]);
 			s->cy    = atof(token[5]);
 			s->rx    = atof(token[6]);
 			s->ry    = circle ? s->rx : atof(token[7]);
+			if (rect) {   /* 全幅 → 半幅 */
+				s->rx *= 0.5;
+				s->ry *= 0.5;
+			}
 			NRcwaShape++;
 		}
 		else if (!strcmp(strkey, "rcwaraster")) {
@@ -712,6 +719,14 @@ int input_data(FILE *fp)
 				printf("*** invalid rcwashape layer #%d (must be 2..%d;"
 				       " the first and last layers are semi-infinite)\n",
 				       p + 1, NRcwaLayer - 1);
+				return 1;
+			}
+			if ((q->type == RCWA_SHAPE_RECT) &&
+			    (!isfinite(q->cx) || !isfinite(q->cy) ||
+			     !(q->rx > 0) || !(q->ry > 0) ||
+			     (2 * q->rx > RcwaPeriod) || (2 * q->ry > RcwaPeriodY))) {
+				printf("*** invalid rcwashape data #%d"
+				       " (0 < wx <= period_x, 0 < wy <= period_y)\n", p + 1);
 				return 1;
 			}
 			if (!isfinite(q->cx) || !isfinite(q->cy) ||

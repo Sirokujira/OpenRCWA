@@ -315,7 +315,8 @@ rcwaincidence = <theta[deg]> <phi[deg]>            # RCWA の入射角 (planewav
 planewave = <theta[deg]> <phi[deg]> <pol>           # 従来の書き方 (rcwaincidence が無いとき)
 rcwashape = <layer(1..)> circle  <cx[m]> <cy[m]> <r[m]>          # 層の断面の円 (2D 格子)
 rcwashape = <layer(1..)> ellipse <cx[m]> <cy[m]> <rx[m]> <ry[m]> # 楕円
-rcwaraster = <n>                                    # 形状の層の格子 (1 軸のセル数、既定 64)
+rcwashape = <layer(1..)> rect    <cx[m]> <cy[m]> <wx[m]> <wy[m]> # 矩形 (全幅)。十字は 2 つ書く
+rcwaraster = <n>                                    # 円・楕円の層の格子 (1 軸のセル数、既定 64)
 ```
 
 - **2D 格子**: `rcwa` に `Ny period_y` を足すと 2D になる (省略時は従来の 1D)。
@@ -369,7 +370,7 @@ rcwaraster = <n>                                    # 形状の層の格子 (1 �
   be>0 が損失、be<0 (利得) は入力エラー。一様層は eps1 / eps2 の両方に書く。
   Drude 金属は `ce=0, ae=ωp, be=γ`。検証は `ci/check_rcwa_ofd_dispersion.py`
   (Drude 薄膜を特性行列法と比べて 5e-10、`rcwa_metal_drude.orcwa` と 4e-9)。
-- **円・楕円の層 (`rcwashape`)**: 形状を 1 つ以上持つ層は、形状の**和集合の内側が
+- **円・楕円・矩形の層 (`rcwashape`)**: 形状を 1 つ以上持つ層は、形状の**和集合の内側が
   eps1・外側が eps2** (その層の `fill` / `fill_y` は使わないが値の検査はする)。
   円柱の柱は `eps1 = 柱, eps2 = 周囲`、穴は `eps1 = 穴, eps2 = 母材`。2D 格子専用で、
   先頭/末尾の半無限層には置けない (均質でなければ R/T の規格化が壊れる)。半径は
@@ -381,6 +382,12 @@ rcwaraster = <n>                                    # 形状の層の格子 (1 �
     (`commonEdges()`)、各セルで形状が占める**面積の割合** f を `rcwa/ShapeRaster` で
     求めて `f·eps1 + (1−f)·eps2` にする。形状が無い入力にはこの格子を足さないので、
     従来の入力の結果はビット単位で変わらない (`rcwaraster` だけ書いても同じ)。
+  - **矩形 (`rect`) は `wx` / `wy` が全幅** (`0 < wx ≤ Λx, 0 < wy ≤ Λy`。円・楕円の
+    半径とは違う)。辺の位置 (周期で折り返したもの) を共通格子の境界に足すので
+    占有率は 0 / 1 になり、厳密に表せる。**矩形だけなら `rcwaraster` の格子は
+    足さない** (速く、`rcwaraster` に依存しない。ログは `exact edges`)。十字は
+    矩形 2 つの和集合。周期の端に丸め誤差 (1e-12·Λ 以内) で並んだ辺は足さない
+    (足すと末尾の境界が Λ でなくなる)。
   - 面積の割合は「x 方向は細い列に分けて中点則、y 方向は楕円の弦で厳密」と、x と y を
     入れ替えた同じ計算の**平均**。片側だけだと x と y で誤差の出方が違い、正方格子の
     円で法線入射の TE と TM が 1e-6 ずれた (C4 対称の破れ)。平均すると x ↔ y の
@@ -395,9 +402,10 @@ rcwaraster = <n>                                    # 形状の層の格子 (1 �
     和集合・転置・Fourier 係数の解析解と 2 次収束) と `ci/check_rcwa_ofd_shapes.py`
     (周期を覆う円 = eps1 の一様層、極小の円 = eps2 の一様層、C4 で TE = TM、
     角と中心の円が一致、楕円の 90° 回転で TE ↔ TM、柱・穴・楕円・矩形層との混在で
-    R+T=1、損失で吸収、`rcwaraster` の単調収束、六方格子、入力エラー)。
-- `.ofd` 経路の層形状は矩形 1 つ (`fill` / `fill_y`) か円・楕円の和集合
-  (`rcwashape`)。それ以外の形 (多角形、z 方向に変わる形状) は `.orcwa` 経路
+    R+T=1、損失で吸収、`rcwaraster` の単調収束、六方格子、入力エラー、矩形 =
+    `fill` の矩形・線格子、十字の TE = TM と補集合での書き方との一致)。
+- `.ofd` 経路の層形状は矩形 1 つ (`fill` / `fill_y`) か円・楕円・矩形の和集合
+  (`rcwashape`)。それ以外の形 (多角形・傾いた矩形、z 方向に変わる形状) は `.orcwa` 経路
   (`geometry`) が必要。
 
 ## `.orcwa` 入力の要点

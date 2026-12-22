@@ -2179,7 +2179,7 @@ static void test_material_mu_keyword()
 }
 
 // ============================================================
-// 円・楕円の占有率 (rcwa/ShapeRaster — .ofd の rcwashape が使う)
+// 円・楕円・矩形の占有率 (rcwa/ShapeRaster — .ofd の rcwashape が使う)
 //   1. 面積: Σ f·セル面積 = πr² (中心の円 / 角で 4 つに割れる円 / 不均一格子)
 //   2. 周期の折り返し: 角 (0, 0) の円の占有率は、中心 (Λ/2, Λ/2) の円を
 //      R/2 セルずらしたものと一致する
@@ -2325,6 +2325,38 @@ static void test_shape_raster()
         f.cx = 0.5; f.cy = 0.5; f.rx = 1.0; f.ry = 1.0;
         const std::vector<double> cf = ellipseCoverage({f}, e, e, L, L);
         CHECK(std::fabs(coveredArea(cf, e, e) - 1.0) < 1e-12, "circle r = period covers the cell");
+    }
+
+    // 矩形: 辺を境界に入れた格子では占有率が 0 / 1 で面積が厳密。十字 (矩形 2 つ)
+    // の和集合は 2·w·l − w²。角に置くと周期で折り返す。楕円との混在も面積が合う
+    {
+        const double w = 0.2, l = 0.7;
+        auto rect = [](double cx, double cy, double wx, double wy) {
+            RcwaEllipse q;
+            q.cx = cx; q.cy = cy; q.rx = wx / 2; q.ry = wy / 2; q.rect = true;
+            return q;
+        };
+        const double exact = 2 * w * l - w * w;
+        const std::vector<double> xc = {0, 0.15, 0.4, 0.6, 0.85, 1};
+        const std::vector<double> cc =
+            ellipseCoverage({rect(0.5, 0.5, l, w), rect(0.5, 0.5, w, l)}, xc, xc, L, L);
+        CHECK(std::fabs(coveredArea(cc, xc, xc) - exact) < 1e-12,
+              "cross area " << coveredArea(cc, xc, xc) << " vs " << exact);
+        bool binary = true;
+        for (double v : cc) binary = binary && (v < 1e-12 || v > 1 - 1e-12);
+        CHECK(binary, "rect coverage is 0 or 1 when its edges are on the grid");
+        const std::vector<double> x0 = {0, 0.1, 0.35, 0.65, 0.9, 1};
+        const std::vector<double> c0 =
+            ellipseCoverage({rect(0, 0, l, w), rect(0, 0, w, l)}, x0, x0, L, L);
+        CHECK(std::fabs(coveredArea(c0, x0, x0) - exact) < 1e-12,
+              "wrapped cross area " << coveredArea(c0, x0, x0));
+        const std::vector<double> full = ellipseCoverage({rect(0.3, 0.3, 1, 1)}, e, e, L, L);
+        CHECK(std::fabs(coveredArea(full, e, e) - 1.0) < 1e-12, "rect = period covers the cell");
+        // 円の内側の矩形を重ねても和集合は円のまま
+        const std::vector<double> in = ellipseCoverage({c, rect(0.5, 0.5, 0.2, 0.2)}, e, e, L, L);
+        double din = 0;
+        for (size_t q = 0; q < in.size(); ++q) din = std::max(din, std::fabs(in[q] - mid[q]));
+        CHECK(din < 1e-12, "rect inside a circle does not change the union (diff " << din << ")");
     }
 
     // Fourier 係数 vs 解析解 (中心 (0.5, 0.5) の位相 exp(−iπ(m+n)) = (−1)^(m+n))。

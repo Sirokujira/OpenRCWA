@@ -19,7 +19,8 @@ rcwa_efficiency.csv に出力する。
   - 誘電率は複素数。時間規約 exp(-iwt) なので損失は「正」の虚部。
   - rcwadispersion を指定した材料は周波数ごとに Lorentz 式で誘電率を求める
     (rcwa/RCWADriver.cpp の epsAt と同じ式・同じ規約)。
-  - rcwashape (円・楕円) を持つ層は、周期を RcwaRaster 等分した格子の各セルで
+  - rcwashape の矩形は辺の位置を全層共通の格子に足し、厳密に表す。
+    円・楕円を持つ層は、周期を RcwaRaster 等分した格子の各セルで
     形状が占める面積の割合 f を求め (rcwa/ShapeRaster)、誘電率を
     f·eps1 + (1−f)·eps2 にする。形状が無い入力ではこの格子を足さないので、
     従来の入力の結果はビット単位で変わらない。
@@ -54,12 +55,20 @@ const double C0 = 2.99792458e8;  /* 真空中の光速 [m/s] */
    混ざった時点で "The new layer does not match layers before!" で層が捨てられ、
    その後の solve() で落ちていた (fill が全層同じ既存サンプルでは顕在化しない)。
    区分一定の誘電率を同じ値のセルに細分しても Fourier 係数は変わらない。
-   rcwashape の層があるときは周期を RcwaRaster 等分した境界も足す
+   rcwashape の円・楕円があるときは周期を RcwaRaster 等分した境界も足し、
+   矩形は辺の位置 (周期で折り返す) を足す
    (形状の層の fill は使わないので境界に入れない)。 */
 bool layerHasShape(int n)
 {
 	for (int p = 0; p < NRcwaShape; p++)
 		if (RcwaShape[p].layer == n) return true;
+	return false;
+}
+
+bool hasEllipseShape()
+{
+	for (int p = 0; p < NRcwaShape; p++)
+		if (RcwaShape[p].type == RCWA_SHAPE_ELLIPSE) return true;
 	return false;
 }
 
@@ -72,7 +81,19 @@ std::vector<double> commonEdges(double period, bool useY)
 		const double f = useY ? RcwaLayer[n].fill_y : RcwaLayer[n].fill;
 		if (f < 1.0) e.push_back(f * period);
 	}
-	if (NRcwaShape > 0) {
+	for (int p = 0; p < NRcwaShape; p++) {
+		const rcwashape_t &q = RcwaShape[p];
+		if (q.type != RCWA_SHAPE_RECT) continue;
+		const double c = useY ? q.cy : q.cx, h = useY ? q.ry : q.rx;
+		for (double v : { c - h, c + h }) {
+			v = std::fmod(v, period);
+			if (v < 0) v += period;
+			/* 周期の端に丸め誤差で並んだ辺は端そのものとみなす
+			   (足すと末尾の境界が period でなくなる) */
+			if ((v > 1e-12 * period) && (period - v > 1e-12 * period)) e.push_back(v);
+		}
+	}
+	if (hasEllipseShape()) {
 		for (int i = 1; i < RcwaRaster; i++) e.push_back(period * i / RcwaRaster);
 	}
 	e.push_back(period);
@@ -236,14 +257,17 @@ extern "C" int rcwa_run(FILE *fp_log)
 				if (q.layer != n) continue;
 				RcwaEllipse e;
 				e.cx = q.cx; e.cy = q.cy; e.rx = q.rx; e.ry = q.ry;
+				e.rect = (q.type == RCWA_SHAPE_RECT);
 				shapes.push_back(e);
 			}
 			if (shapes.empty()) continue;
 			coverage[n] = ellipseCoverage(shapes, xedges, yedges, RcwaPeriod, RcwaPeriodY);
 			nshaped++;
 		}
-		sprintf(str, "RCWA : shaped layers : %d (%d shapes, raster %dx%d, grid %dx%d cells)",
-			nshaped, NRcwaShape, RcwaRaster, RcwaRaster,
+		char raster[64] = "exact edges";   /* 矩形だけなら等分の格子は足さない */
+		if (hasEllipseShape()) sprintf(raster, "raster %dx%d", RcwaRaster, RcwaRaster);
+		sprintf(str, "RCWA : shaped layers : %d (%d shapes, %s, grid %dx%d cells)",
+			nshaped, NRcwaShape, raster,
 			(int)xedges.size() - 1, (int)yedges.size() - 1);
 		monitor1(fp_log, str);
 	}

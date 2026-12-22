@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-""".ofd の RCWA の円・楕円の層 (rcwashape / rcwaraster) の回帰チェック。
+""".ofd の RCWA の円・楕円・矩形の層 (rcwashape / rcwaraster) の回帰チェック。
 
     rcwashape  = <layer(1..)> circle  <cx[m]> <cy[m]> <r[m]>
     rcwashape  = <layer(1..)> ellipse <cx[m]> <cy[m]> <rx[m]> <ry[m]>
-    rcwaraster = <n>     (形状の層の格子の 1 軸あたりのセル数、既定 64)
+    rcwashape  = <layer(1..)> rect    <cx[m]> <cy[m]> <wx[m]> <wy[m]>   (全幅)
+    rcwaraster = <n>     (円・楕円の層の格子の 1 軸あたりのセル数、既定 64)
 
 形状を持つ層は、形状の和集合の内側が eps1・外側が eps2 (rcwalayer の fill は
 使わない)。境界のセルは形状が占める面積の割合で誘電率を混ぜる。orcwa を実際に
@@ -25,6 +26,9 @@
   8. 互換: 形状が無ければ rcwaraster を書いても結果はバイト単位で同じ。
   9. 入力エラー: 1D 格子・半無限層への形状、半径 0 / 周期超え、未知の形状、
      値の数の誤り、rcwaraster の範囲外、rcwalayer なし。
+ 10. 矩形: rcwalayer の fill / fill_y の矩形と一致 (1D 線格子も)、平行移動で
+     一致、rcwaraster に依存しない。十字 (矩形 2 つ) は TE = TM・R + T = 1 で、
+     同じ十字を補集合 (eps を入れ替えた角の矩形) で書いても一致。
 
     python3 ci/check_rcwa_ofd_shapes.py --orcwa bin/orcwa
 
@@ -237,6 +241,10 @@ def main():
                 ("circ_n", base + [f"rcwashape = 2 circle {c} {c}"], "invalid rcwashape data"),
                 ("circ_m", base + [f"rcwashape = 2 circle {circ} 1e-7"], "invalid rcwashape data"),
                 ("ell_n", base + [f"rcwashape = 2 ellipse {circ}"], "invalid rcwashape data"),
+                ("rect_n", base + [f"rcwashape = 2 rect {circ}"], "invalid rcwashape data"),
+                ("rect_0", base + [f"rcwashape = 2 rect {circ} 0"], "invalid rcwashape data"),
+                ("rect_big", base + [f"rcwashape = 2 rect {circ} {1.01 * P}"],
+                 "invalid rcwashape data"),
                 ("raster_lo", base + ["rcwaraster = 2"], "rcwaraster must be within"),
                 ("raster_hi", base + ["rcwaraster = 2000"], "rcwaraster must be within"),
                 ("raster_n", base + ["rcwaraster = 64 2"], "invalid rcwaraster data"),
@@ -245,10 +253,56 @@ def main():
             check(r.returncode != 0 and msg in r.stdout,
                   f"{name}: exit {r.returncode}, '{msg}'", failures)
 
+        print("[10] 矩形・十字")
+        fx, fy = 0.6, 0.35
+        lay = ["1 1 1 0", f"4 1 {fx} {THICK} 0 0 {fy}", "2.25 2.25 1 0"]
+        r_at = lambda x, y: [f"rcwashape = 2 rect {x * P} {y * P} {fx * P} {fy * P}"]
+        for th, ph in ((0, 0), (30, 20)):
+            inc = [f"rcwaincidence = {th} {ph}"]
+            ref, _, _ = solve(orcwa, work, f"rect_ref{th}", lay, inc)
+            r1, _, rlog = solve(orcwa, work, f"rect_same{th}", stack(4, 1), r_at(fx / 2, fy / 2) + inc)
+            r2, _, _ = solve(orcwa, work, f"rect_move{th}", stack(4, 1), r_at(0.93, 0.11) + inc)
+            check(diff(r1, ref) < TOL, f"fill の矩形と一致 (θ={th}): {diff(r1, ref):.1e}", failures)
+            check(diff(r2, ref) < TOL,
+                  f"格子点から外れた折り返す位置でも一致 (θ={th}): {diff(r2, ref):.1e}", failures)
+        check("exact edges" in rlog, "矩形だけなら raster の格子を足さない", failures)
+        _, ra, _ = solve(orcwa, work, "rect_ra", stack(4, 1), r_at(0.5, 0.5))
+        _, rb, _ = solve(orcwa, work, "rect_rb", stack(4, 1), r_at(0.5, 0.5) + ["rcwaraster = 128"])
+        check(ra == rb, "矩形は rcwaraster に依存しない (バイト単位)", failures)
+        line, _, _ = solve(orcwa, work, "line", ["1 1 1 0", f"4 1 {fx} {THICK}", "2.25 2.25 1 0"], [])
+        rline, _, _ = solve(orcwa, work, "rect_line", stack(4, 1),
+                            [f"rcwashape = 2 rect {c} {c} {fx * P} {P}"])
+        check(diff(line, rline) < TOL, f"wy = Λy は線格子と一致: {diff(line, rline):.1e}", failures)
+
+        ln, wd = 0.7, 0.25
+        cross = [f"rcwashape = 2 rect {c} {c} {ln * P} {wd * P}",
+                 f"rcwashape = 2 rect {c} {c} {wd * P} {ln * P}"]
+        x0, _, _ = solve(orcwa, work, "cross", stack(4, 1), cross)
+        tm = diff(x0, x0, ("R_TE", "T_TE"), ("R_TM", "T_TM"))
+        check(tm < TOL, f"十字は法線入射で TE = TM: {tm:.1e}", failures)
+        inc = ["rcwaincidence = 40 30"]
+        x4, _, _ = solve(orcwa, work, "cross_obl", stack(4, 1), cross + inc)
+        check(max(cons(x0), cons(x4)) < TOL,
+              f"十字の R + T = 1 (法線・コニカル): {max(cons(x0), cons(x4)):.1e}", failures)
+        # 十字の外側 = 枠 (|x| か |y| > ln/2) + 腕の間の四隅。eps1 と eps2 を入れ替えて書く
+        a = (ln - wd) / 2
+        o = (ln + wd) / 4
+        comp = [f"rcwashape = 2 rect 0 {c} {(1 - ln) * P} {P}",
+                f"rcwashape = 2 rect {c} 0 {P} {(1 - ln) * P}"]
+        comp += [f"rcwashape = 2 rect {(0.5 + sx * o) * P} {(0.5 + sy * o) * P} {a * P} {a * P}"
+                 for sx in (-1, 1) for sy in (-1, 1)]
+        xc, _, _ = solve(orcwa, work, "cross_comp", stack(1, 4), comp + inc)
+        check(diff(xc, x4) < TOL, f"補集合で書いた十字と一致: {diff(xc, x4):.1e}", failures)
+        sq, _, _ = solve(orcwa, work, "bar", stack(4, 1), cross[:1])
+        check(diff(sq, x0) > 1e-3, "腕 1 本 (矩形) とは異なる", failures)
+        mix, _, _ = solve(orcwa, work, "mix_shapes", stack(4, 1),
+                          cross + [f"rcwashape = 2 circle 0 0 {0.12 * P}"] + inc)
+        check(cons(mix) < TOL, f"十字と円の混在で R + T = 1: {cons(mix):.1e}", failures)
+
     if failures:
         print(f"NG: {len(failures)} 件")
         return 1
-    print("OK: .ofd の RCWA の円・楕円の層 (rcwashape / rcwaraster)")
+    print("OK: .ofd の RCWA の円・楕円・矩形の層 (rcwashape / rcwaraster)")
     return 0
 
 
