@@ -18,6 +18,10 @@ def f(x, y, z, t, f0, p):
     ex = math.exp(-at**2) if at**2 < 16 else 0
 
     fi = at * ex * f0
-    dfi = p[13] * p[12] * (1 - 2 * at**2) * ex * f0
+
+    # dfi は 1 ステップの増分 fi(t) - fi(t - dt) : 区間の中点の微分 (include/finc.h と同じ)
+    am = p[12] * (t - 0.5 * p[13])
+    em = math.exp(-am**2) if am**2 < 16 else 0
+    dfi = p[13] * p[12] * (1 - 2 * am**2) * em * f0
 
     return fi, dfi

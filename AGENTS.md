@@ -99,6 +99,7 @@ CI (Linux ジョブ) が全件を実行し、エネルギー保存と解析解�
 | `dipole.ofd` | `orcwa` | FDTD (RCWA ではない)。無損失 (PEC+空気) なので **P_loss は全セル厳密に 0** |
 | `lossy_block.ofd` | `orcwa` | FDTD。電気損失材と磁気損失材のブロック。P_loss がその場所にだけ立つ |
 | `pec_sphere_rcs.ofd` | `orcwa` | FDTD 平面波入射。半径 0.1 m の PEC 球の後方散乱断面積が Mie 級数と一致 (`ci/check_mie.py`) |
+| `slab_rt.ofd` | `orcwa` | FDTD 平面波入射。1/4 波長の誘電体・磁性体の板で \|R\| = 0.6、\|T\| = 0.8 (`ci/check_slab_rt.sh`)。入射波の時間微分の時刻は完全導体では見えないのでこちらで見る |
 
 **FDTD 平面波 (`planewave`) の確認は `pec_sphere_rcs.ofd` で行う。** 球の
 後方散乱は入射方向・偏波によらないので、`planewave` の θ/φ/pol を変えても

@@ -113,6 +113,13 @@ jobs:
           grep -q -- "--- converged ---" orcwa.log
           python3 "$GITHUB_WORKSPACE/ci/check_mie.py" --radius 0.1 orcwa.log
 
+      # 誘電体・磁性体の板の反射 0.6 と透過 0.8。媒質の中では入射波の時間微分が
+      # 波源になるが、完全導体の球ではその係数が 0 なので上の検証では見えない。
+      - name: Plane wave — slab R/T vs analytic
+        run: |
+          sh ci/check_slab_rt.sh "$GITHUB_WORKSPACE/bin/orcwa" \
+            "$GITHUB_WORKSPACE/bin/orcwa_post" /tmp/smoke-slab
+
       - name: Smoke test — RCWA (grating sample)
         run: |
           mkdir -p /tmp/smoke-rcwa && cp data/sample/grating.ofd /tmp/smoke-rcwa/
