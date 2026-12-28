@@ -7,6 +7,7 @@
 #include <Eigen/Dense>
 
 #include "RCWASolver.h"
+#include "WaveEquationSolver.h"
 #include "Layer.h"
 #include "PMLSolver1D.h"
 #include "MathFunction.h"
@@ -1834,35 +1835,20 @@ void RCWASolver::scatterPlaneWave(
 
 	for (int i = 0; i < nDim; ++i)
 	{
-		Kzref(i) = -sqrt(kref2 - Kx_(i) * Kx_(i) - Ky_(i) * Ky_(i));
-		Kztrn(i) = sqrt(ktrn2 - Kx_(i) * Kx_(i) - Ky_(i) * Ky_(i));
+		// 層の解 (WaveEquationSolver::solveUniform) と同じ扱いで 0 を避ける
+		Kzref(i) = -sqrt(WaveEquationSolver::nonZeroKz2(
+			kref2 - Kx_(i) * Kx_(i) - Ky_(i) * Ky_(i), k0, eps_ref * mu_ref));
+		Kztrn(i) = sqrt(WaveEquationSolver::nonZeroKz2(
+			ktrn2 - Kx_(i) * Kx_(i) - Ky_(i) * Ky_(i), k0, eps_trn * mu_trn));
 	}
 
 	VectorXcs rz(nDim), tz(nDim);
 
 	for (int i = 0; i < nDim; ++i)
 	{
-		if (Kzref(i) == scalex(0.0, 0.0))
-		{
-			std::cerr << "One plane wave component moves traversely!\n";
-			return;
-		}
-		else
-		{
-			rz(i) = scalar(1.0) / Kzref(i) * (Kx_(i) * rx(i) + Ky_(i) * ry(i));
-		}
-
-		if (Kztrn(i) == scalex(0.0, 0.0))
-		{
-			std::cerr << "One plane wave component moves traversely!\n";
-			return;
-		}
-		else
-		{
-			tz(i) = scalar(1.0) / Kztrn(i) * (Kx_(i) * tx(i) + Ky_(i) * ty(i));
-		}		
+		rz(i) = scalar(1.0) / Kzref(i) * (Kx_(i) * rx(i) + Ky_(i) * ry(i));
+		tz(i) = scalar(1.0) / Kztrn(i) * (Kx_(i) * tx(i) + Ky_(i) * ty(i));
 	}
-
 
 	// rz = Kzref.cwiseInverse().asDiagonal() * (Kx_.asDiagonal() * rx + Ky_.asDiagonal() * ry);
 	// tz = Kztrn.cwiseInverse().asDiagonal() * (Kx_.asDiagonal() * tx + Ky_.asDiagonal() * ty);
@@ -1908,7 +1894,8 @@ void RCWASolver::scatterPlaneWave(
 	// ガウス則 kx·Ex + ky·Ey + kz·Ez = 0 から得られる rz/tz も含む。
 	const int incOrd = ny_ * (nx_ - 1) / 2 + (ny_ - 1) / 2;
 	const scalar Kzinc = Kzref_r(incOrd);  // = |kz_inc| = n_inc*k0*cos(θ)
-	if (Kzinc < 1e-12 * k0) {
+	// nonZeroKz2 の置き換え値 (√1e-12 = 1e-6) も「すれすれの入射」とみなす
+	if (Kzinc < 2e-6 * k0 * std::sqrt(std::max(scalar(1), std::abs(eps_ref * mu_ref)))) {
 		std::cerr << "Warning: incident kz is near zero (grazing incidence?)\n";
 		return;
 	}

@@ -33,6 +33,7 @@
  11. 傾いた矩形: 0 / 90 / 180° は軸に平行な矩形とバイト単位で同じ。45° は法線入射で
      TE = TM、鏡映 (角度と φ の符号を反転) で一致、R + T = 1。正方格子の十字を、
      45° 回した座標の周期 (√2Λ 角に 2 個) と入射面で解いた値と一致する。
+ 12. 回折波が界面すれすれに出る波長 (kz = 0): R + T = 1、TE = TM、隣の波長と連続。
 
     python3 ci/check_rcwa_ofd_shapes.py --orcwa bin/orcwa
 
@@ -46,6 +47,7 @@ import subprocess
 import sys
 import tempfile
 
+C = 2.99792458e8           # 光速 [m/s]
 P = 0.5e-6                 # 周期 [m] (x, y とも)
 NH = 4                     # 高調波次数 (x, y とも)
 THICK = 2.0e-7
@@ -67,8 +69,8 @@ def write_and_run(orcwa, work, name, lines):
     return d, r
 
 
-def solve(orcwa, work, name, layers, extra, rcwa=f"{NH} {P} {NH} {P}"):
-    lines = [f"rcwa = {rcwa}"] + [f"rcwalayer = {l}" for l in layers] + extra + [FREQ]
+def solve(orcwa, work, name, layers, extra, rcwa=f"{NH} {P} {NH} {P}", freq=FREQ):
+    lines = [f"rcwa = {rcwa}"] + [f"rcwalayer = {l}" for l in layers] + extra + [freq]
     d, r = write_and_run(orcwa, work, name, lines)
     if r.returncode != 0:
         print(r.stdout[-2000:])
@@ -362,6 +364,22 @@ def main():
                 sq, tq, keys = fold(sq), fold(tq), ("R", "T")
             dl = diff(sq, tq, keys, keys)
             check(dl < 1e-3, f"格子ごと 45° 回した計算と一致 (θ={th}): {dl:.1e}", failures)
+
+        print("[12] 回折波が界面すれすれに出る波長 (kz = 0)")
+        # 法線入射で波長が周期 × 屈折率などにちょうど等しいと、回折波の kz が 0 になる。
+        # 以前は R = T = 0 になるか、エネルギー保存が崩れていた。中心の円は 90° 対称
+        # なので TE と TM が等しく、波長を僅かにずらした答えにつながる
+        circle = [f"rcwashape = 2 circle {P / 2} {P / 2} {0.3 * P}"]
+        at_f = lambda lam: f"frequency1 = {C / lam!r} {C / lam!r} 0"
+        for i, (what, lam) in enumerate((("空気側の (1,0) 次", P), ("ガラス側の (1,0) 次", 1.5 * P),
+                                         ("空気側の (1,1) 次", P * math.sqrt(0.5)))):
+            at, _, _ = solve(orcwa, work, f"graze{i}", stack(4, 1), circle, f"3 {P} 3 {P}", at_f(lam))
+            by, _, _ = solve(orcwa, work, f"near{i}", stack(4, 1), circle, f"3 {P} 3 {P}",
+                             at_f(lam * (1 + 1e-9)))
+            pol = diff(at, at, ("R_TE", "T_TE"), ("R_TM", "T_TM"))
+            check(max(cons(at), pol) < TOL and diff(at, by) < 1e-4,
+                  f"{what}: R + T = 1 {cons(at):.1e}、TE = TM {pol:.1e}、"
+                  f"隣の波長との差 {diff(at, by):.1e}", failures)
 
     if failures:
         print(f"NG: {len(failures)} 件")
