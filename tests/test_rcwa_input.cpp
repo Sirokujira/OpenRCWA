@@ -2086,6 +2086,53 @@ static void test_magnetic_material()
 }
 
 // ============================================================
+// Test 37b: 回折波が磁性の基板側ですれすれに出る波長 (kz = 0)
+//   λ = Λ √(εμ) で ±1 次の kz が 0 になる。一様な層を式で解かないと T が桁違いになる。
+//   R + T = 1、TE = TM (4 回対称の柱・法線入射)、隣の波長との連続を見る。
+// ============================================================
+static void test_magnetic_grazing_order()
+{
+    static const char* name = "test_magnetic_grazing_order";
+    int prev_fails = g_fails;
+
+    auto run = [&](double lam, int pol, double mu, const std::string& tag) {
+        std::ostringstream os;
+        os.precision(17);
+        os << "OpenRCWA 4 2\n"
+              "title = grazing order in a magnetic substrate\n"
+              "xmesh = -2.5e-07 10 2.5e-07\n"
+              "ymesh = -2.5e-07 10 2.5e-07\n"
+              "zmesh = -5e-07 10 0.0 10 2e-07 10 7e-07\n"
+              "material = 1 1.0 0 " << mu << " 0\n"
+              "material = 1 4.0 0 1.0 0\n"
+              "geometry = 2 1 -2.5e-07 2.5e-07 -2.5e-07 2.5e-07 -5e-07 0\n"
+              "geometry = 3 1 -1.5e-07 1.5e-07 -1.5e-07 1.5e-07 0 2e-07\n"
+              "planewave = 0 0 " << pol << "\n"
+              "pbc = 1 1 0\n"
+              "rcwaorder = 2 2\n"
+              "wavelength = " << lam << "\n"
+              "end\n";
+        return solve(tag, os.str());
+    };
+
+    for (double mu : {2.25, 4.0}) {
+        const double lam = 0.5 * std::sqrt(mu);
+        auto tm = run(lam, 1, mu, "mag_graze_tm");
+        auto te = run(lam, 2, mu, "mag_graze_te");
+        auto by = run(lam * (1 + 1e-9), 1, mu, "mag_graze_by");
+        if (tm.empty() || te.empty() || by.empty()) { ++g_fails; continue; }
+        std::cout << "  mu=" << mu << ": R=" << tm[0].R << " T=" << tm[0].T
+                  << " (TE R=" << te[0].R << ", next R=" << by[0].R << ")\n";
+        CHECK(std::abs(tm[0].R + tm[0].T - 1.0) < 1e-6, "grazing order: R+T=1");
+        CHECK(std::abs(tm[0].R - te[0].R) < 1e-6, "grazing order: TE=TM");
+        CHECK(std::abs(tm[0].R - by[0].R) < 1e-4, "grazing order: continuous in wavelength");
+    }
+
+    if (g_fails == prev_fails) std::cout << "PASS: " << name << "\n";
+    else                       std::cout << "FAIL: " << name << "\n";
+}
+
+// ============================================================
 // Test 38: material_mu キーワードと磁気損失 (msgm)
 //   - material_mu = m mur [mui] が material 行の amur を上書きする
 //   - 磁気導電率 msgm > 0 で吸収が生じる (A > 0)
@@ -2465,6 +2512,7 @@ int main()
     test_unknown_keyword_handling();
     test_device_image_output();
     test_magnetic_material();
+    test_magnetic_grazing_order();
     test_material_mu_keyword();
     test_shape_raster();
 

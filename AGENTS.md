@@ -411,7 +411,8 @@ rcwaraster = <n>                                    # 円・楕円・傾いた�
   - コスト: 層の Fourier 変換は格子のセル数 (x × y) × 次数に比例する。セルごとの位相と
     sinc は最初の 1 回だけ計算し、前の行 (列) と同じ断面は変換と逆行列を使い回す
     (`FourierSolver1D::prepare`、`FourierSolver2D::solve`。演算の順序は変えていないので
-    結果はビット一致)。ふつうは固有値計算の方が重い。`rcwaraster` は 4..1024。
+    結果はビット一致)。ふつうは固有値計算の方が重い。
+    一様な層は固有値計算をせず式で解く (下の「一様な層」)。`rcwaraster` は 4..1024。
   - 検証は `tests/test_rcwa_input.cpp` の `test_shape_raster` (面積・折り返し・
     和集合・転置・Fourier 係数の解析解と 2 次収束) と `ci/check_rcwa_ofd_shapes.py`
     (周期を覆う円 = eps1 の一様層、極小の円 = eps2 の一様層、C4 で TE = TM、
@@ -439,6 +440,11 @@ rcwaraster = <n>                                    # 円・楕円・傾いた�
 
 ## 数値安定性 (実際に踏んだもの — 外さないこと)
 
+- **一様な層** (誘電率と透磁率が全セル同じ、PML なし) は
+  `WaveEquationSolver::solveUniform` が平面波を固有モードとして式で解く。回折波が
+  界面すれすれに出る波長 (kz = 0) では `nonZeroKz2` が kz² を k0² の 1e-12 倍に
+  置き換える。**小さくしない** (1e-15 では H の固有ベクトルが階数落ちとみなされ、
+  R が 1 % 以上飛ぶ)。H は置き換えた後の kz² から計算する。
 - 固有値ソルバーは `rcwa/MKLEigenSolver.hpp` の 3 分岐
   (MKL / LAPACKE / Eigen フォールバック)。**±m 次数の縮退固有値**で
   固有ベクトル基底が不良条件になり回折効率が発散する事象があるため、
@@ -552,8 +558,9 @@ python3 ci/compare_h5.py <serial>/time_series_data.h5 time_series_data.h5
 ## 落とし穴 (Gotchas)
 
 - **Wood アノマリー**: λ が周期 Lx に一致すると回折次数がすれすれ (kz≈0)
-  になり数値破綻する。テストの波長範囲は回折次数が確実に evanescent か
-  伝搬になるよう選ぶ (例: Lx=0.5 μm なら λ=0.6–0.9 μm)。
+  になる。一様な層は式で解くので破綻しない (`nonZeroKz2`) が、R/T が波長に対して
+  急に変わるので、テストの波長範囲は回折次数が確実に evanescent か伝搬になるよう選ぶ
+  (例: Lx=0.5 μm なら λ=0.6–0.9 μm)。
 - `SET_HARMONICS_2D` 相当のラムダは `RCWASolver.cpp` 内に**2 箇所**ほぼ同文で
   存在する。片方だけ直すと `saveFieldImage` のオーバーロード間で挙動が割れる。
   場の再構成ブロック (wavelet 合成) も同じく 2 箇所ある。

@@ -259,13 +259,17 @@ void Layer::solve(const Eigen::MatrixXcs& Kx,
 {
 	scalar k0 = 2 * Pi / lambda;
 
-    MatrixXcs F, G;
-    waveEqnCoeff(Kx, Ky, lambda, nx, ny, F, G);
-
-
     WaveEquationSolver solver;
-    MatrixXcs FG;
-    solver.solve(lambda, F, G, FG, eigvecE_, eigvecH_, gamma_);
+    const bool uniform = (eps_.array() == eps_(0, 0)).all()
+        && (!isMagnetic_ || (mu_.array() == mu_(0, 0)).all());
+    const scalex mu = isMagnetic_ ? mu_(0, 0) : scalex(1);
+    if (!uniform || !solver.solveUniform(lambda, eps_(0, 0), mu, Kx, Ky, eigvecE_, eigvecH_, gamma_))
+    {
+        MatrixXcs F, G;
+        waveEqnCoeff(Kx, Ky, lambda, nx, ny, F, G);
+        MatrixXcs FG;
+        solver.solve(lambda, F, G, FG, eigvecE_, eigvecH_, gamma_);
+    }
     gamma_ *= 1./ k0;
 
 	lambda_ = lambda;
