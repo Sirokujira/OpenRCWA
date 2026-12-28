@@ -15,6 +15,41 @@ double wrap(double v, double p)
     return r;
 }
 
+// 傾いた矩形か (軸に平行な矩形と円・楕円は従来の式のまま)
+bool turned(const RcwaEllipse& e) { return e.rect && e.angle != 0; }
+
+// 軸に平行な外接長方形の半幅
+double halfX(const RcwaEllipse& e)
+{
+    return turned(e) ? e.rx * std::fabs(std::cos(e.angle)) + e.ry * std::fabs(std::sin(e.angle))
+                     : e.rx;
+}
+double halfY(const RcwaEllipse& e)
+{
+    return turned(e) ? e.rx * std::fabs(std::sin(e.angle)) + e.ry * std::fabs(std::cos(e.angle))
+                     : e.ry;
+}
+
+// 縦の直線 x = cx + dx が傾いた矩形を切る区間 (中心からの高さ [lo, hi])。
+// 矩形の座標 u = dx·c + t·s, v = −dx·s + t·c について |u| < rx, |v| < ry を t で解く
+bool turnedChord(const RcwaEllipse& e, double dx, double& lo, double& hi)
+{
+    const double c = std::cos(e.angle), s = std::sin(e.angle);
+    lo = -HUGE_VAL;
+    hi = HUGE_VAL;
+    const double off[2] = { dx * c, -dx * s }, k[2] = { s, c }, r[2] = { e.rx, e.ry };
+    for (int i = 0; i < 2; ++i) {
+        if (k[i] == 0) {
+            if (std::fabs(off[i]) >= r[i]) return false;
+            continue;
+        }
+        const double a = (-r[i] - off[i]) / k[i], b = (r[i] - off[i]) / k[i];
+        lo = std::max(lo, std::min(a, b));
+        hi = std::min(hi, std::max(a, b));
+    }
+    return lo < hi;
+}
+
 // x 方向に中点則・y 方向に厳密積分 (ellipseCoverage の片側)
 std::vector<double> scanColumns(const std::vector<RcwaEllipse>& shapes,
                                 const std::vector<double>& xe,
@@ -28,7 +63,7 @@ std::vector<double> scanColumns(const std::vector<RcwaEllipse>& shapes,
     if (sub < 1) sub = 1;
 
     // 周期で折り返した像 (中心を [0, p) に寄せれば ±1 周期の像で足りる:
-    // 半径は周期以下なので、形状は (−p, 2p) の範囲に収まる)
+    // 半径 (傾いた矩形は外接長方形の半幅) は周期以下なので、形状は (−p, 2p) の範囲に収まる)
     std::vector<RcwaEllipse> img;
     for (const RcwaEllipse& s : shapes) {
         const double cx = wrap(s.cx, px), cy = wrap(s.cy, py);
@@ -37,8 +72,9 @@ std::vector<double> scanColumns(const std::vector<RcwaEllipse>& shapes,
                 RcwaEllipse e = s;
                 e.cx = cx + a * px;
                 e.cy = cy + b * py;
-                if (e.cx + e.rx <= 0 || e.cx - e.rx >= px) continue;
-                if (e.cy + e.ry <= 0 || e.cy - e.ry >= py) continue;
+                const double hx = halfX(e), hy = halfY(e);
+                if (e.cx + hx <= 0 || e.cx - hx >= px) continue;
+                if (e.cy + hy <= 0 || e.cy - hy >= py) continue;
                 img.push_back(e);
             }
     }
@@ -52,6 +88,11 @@ std::vector<double> scanColumns(const std::vector<RcwaEllipse>& shapes,
             // この列で各形状が占める y 区間 (楕円の弦、矩形は全高)
             iv.clear();
             for (const RcwaEllipse& e : img) {
+                if (turned(e)) {
+                    double lo, hi;
+                    if (turnedChord(e, x - e.cx, lo, hi)) iv.emplace_back(e.cy + lo, e.cy + hi);
+                    continue;
+                }
                 const double u = (x - e.cx) / e.rx;
                 if (u <= -1.0 || u >= 1.0) continue;
                 const double h = e.rect ? e.ry : e.ry * std::sqrt(1.0 - u * u);
@@ -99,6 +140,7 @@ std::vector<double> ellipseCoverage(const std::vector<RcwaEllipse>& shapes,
     for (RcwaEllipse& e : sw) {
         std::swap(e.cx, e.cy);
         std::swap(e.rx, e.ry);
+        e.angle = -e.angle;      // x ↔ y の鏡映で回転の向きが逆になる
     }
     const std::vector<double> b = scanColumns(sw, ye, xe, py, px, sub);
     const size_t nx = xe.size() - 1, ny = ye.size() - 1;

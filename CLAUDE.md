@@ -84,7 +84,8 @@ ctest --test-dir build
   常に出力する。分散材料は `rcwadispersion = <layer> <side(1|2)> <einf> <ae> <be> <ce>`
   (`.orcwa` の `material_dispersion` と同じ式・意味付け)。円・楕円・矩形の層は
   `rcwashape = <layer> circle <cx> <cy> <r>` / `... ellipse <cx> <cy> <rx> <ry>` /
-  `... rect <cx> <cy> <wx> <wy>` (全幅。辺を格子に足すので厳密。十字は 2 つ)
+  `... rect <cx> <cy> <wx> <wy> [<角度 deg>]` (全幅。辺を格子に足すので厳密。十字は 2 つ。
+  角度は反時計回りで省略時 0、90° の倍数以外は円と同じ面積加重)
   (2D 格子のみ、内側 eps1・外側 eps2、周期で折り返し、複数で和集合。境界セルは
   面積加重 `rcwa/ShapeRaster`、格子は `rcwaraster` 等分 = 既定 64。形状が無ければ
   格子を足さず従来とビット一致。検証 `ci/check_rcwa_ofd_shapes.py`)。多角形など
