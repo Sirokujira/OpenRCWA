@@ -52,15 +52,19 @@ void FourierSolver2D::solve(const Eigen::MatrixXcs& f,
     
     // ofstream fout("FfxFfy_i.txt");
 
+		MatrixXcs tFFi;
 		for (int i = 0; i < coordY_.size()-1; ++i) {
-      VectorXcs newf;
-      xSolver.refill(f.row(i), rindex, newf);
-			VectorXcs invFi = newf.cwiseInverse();
+      // 前の行と同じ断面なら変換と逆行列を使い回す (一様な層や縞は全部の行が同じ)
+      if (i == 0 || f.row(i) != f.row(i-1)) {
+        VectorXcs newf;
+        xSolver.refill(f.row(i), rindex, newf);
+        VectorXcs invFi = newf.cwiseInverse();
 
-			VectorXcs fInvFi;
-			xSolver.solve(invFi, 2*nx-1, fInvFi);
-			ToeplitzMatrixXcs tFInvFi(fInvFi);
-			MatrixXcs tFFi = tFInvFi.inverse();
+        VectorXcs fInvFi;
+        xSolver.solve(invFi, 2*nx-1, fInvFi);
+        ToeplitzMatrixXcs tFInvFi(fInvFi);
+        tFFi = tFInvFi.inverse();
+      }
                         
       // the derivative w. r. t. each para
       vector<MatrixXcs> dtFFis(nPara);
@@ -108,19 +112,20 @@ void FourierSolver2D::solve(const Eigen::MatrixXcs& f,
       //         // on the 
       // }
 
-			for (int ii = 0; ii < nx; ++ii)
+			// Ff は列優先なので、列 (kk, ll) を外側に回す
+			for (int kk = 0; kk < nx; ++kk)
 			{
-				for (int jj = 0; jj < ny; ++jj)
+				for (int ll = 0; ll < ny; ++ll)
 				{
-					int m = ii - (nx - 1) / 2;
-					int n = jj - (ny - 1) / 2;
+					int j = kk - (nx - 1) / 2;
+					int l = ll - (ny - 1) / 2;
 
-					for (int kk = 0; kk < nx; ++kk)
+					for (int ii = 0; ii < nx; ++ii)
 					{
-						for (int ll = 0; ll < ny; ++ll)
+						for (int jj = 0; jj < ny; ++jj)
 						{
-							int j = kk - (nx - 1) / 2;
-							int l = ll - (ny - 1) / 2;
+							int m = ii - (nx - 1) / 2;
+							int n = jj - (ny - 1) / 2;
 							Ff(ii * ny + jj, kk * ny + ll) += fY1(n-l + ny-1) * tFFi(ii, kk);
 
               // fout << ii*ny+jj << "\t" << kk*ny+ll << "\t"
@@ -168,13 +173,17 @@ void FourierSolver2D::solve(const Eigen::MatrixXcs& f,
     // ofstream fout("colFxyFxy.txt");
 
 		FourierSolver1D ySolver(coordY_, dy_);
+		MatrixXcs tFFi;
 		for (int i = 0; i < coordX_.size()-1; ++i)
 		{
-			VectorXcs invFi = newf.col(i).cwiseInverse();
-			VectorXcs fInvFi;
-			ySolver.solve(invFi, 2*ny-1, fInvFi);
-			ToeplitzMatrixXcs tFInvFi(fInvFi);
-			MatrixXcs tFFi = tFInvFi.inverse();
+			if (i == 0 || newf.col(i) != newf.col(i-1))   // 前の列と同じなら使い回す
+			{
+				VectorXcs invFi = newf.col(i).cwiseInverse();
+				VectorXcs fInvFi;
+				ySolver.solve(invFi, 2*ny-1, fInvFi);
+				ToeplitzMatrixXcs tFInvFi(fInvFi);
+				tFFi = tFInvFi.inverse();
+			}
 
 			VectorXs tempCoordX(2);
 			tempCoordX(0) = coordX_(index(i));
@@ -218,19 +227,20 @@ void FourierSolver2D::solve(const Eigen::MatrixXcs& f,
 				}
             }
 
-			for (int ii = 0; ii < nx; ++ii)
+			// Ff は列優先なので、列 (kk, ll) を外側に回す
+			for (int kk = 0; kk < nx; ++kk)
 			{
-				for (int jj = 0; jj < ny; ++jj)
+				for (int ll = 0; ll < ny; ++ll)
 				{
-					int m = ii - (nx - 1) / 2;
-					int n = jj - (ny - 1) / 2;
+					int j = kk - (nx - 1) / 2;
+					int l = ll - (ny - 1) / 2;
 
-					for (int kk = 0; kk < nx; ++kk)
+					for (int ii = 0; ii < nx; ++ii)
 					{
-						for (int ll = 0; ll < ny; ++ll)
+						for (int jj = 0; jj < ny; ++jj)
 						{
-							int j = kk - (nx - 1) / 2;
-							int l = ll - (ny - 1) / 2;
+							int m = ii - (nx - 1) / 2;
+							int n = jj - (ny - 1) / 2;
 							Ff(ii * ny + jj, kk * ny + ll) += fX1(m-j + nx - 1) * tFFi(jj, ll);
 
               if (dFfs != nullptr && is_varied(para_x))
@@ -293,13 +303,15 @@ void FourierSolver2D::solve(const Eigen::MatrixXcs& f,
         }
 
 
+        VectorXcs fFi;
         for (int i = 0; i < coordY_.size()-1; ++i)
         {
-            VectorXcs newf;
-            xSolver.refill(f.row(i), rindex, newf);
-            VectorXcs Fi = newf;
-            VectorXcs fFi;
-            xSolver.solve(Fi, 2*nx-1, fFi);
+            if (i == 0 || f.row(i) != f.row(i-1))   // 前の行と同じなら使い回す
+            {
+                VectorXcs newf;
+                xSolver.refill(f.row(i), rindex, newf);
+                xSolver.solve(newf, 2*nx-1, fFi);
+            }
 
             MatrixXcs dfFis;
             if (is_varied(para_x))

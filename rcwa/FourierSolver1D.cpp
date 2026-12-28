@@ -17,27 +17,47 @@ void FourierSolver1D::solve(const Eigen::VectorXcs& f,
 		std::cerr << "The function configuration does not match the coordinates!\n";
 	}
 
+	prepare(M);
 	Ff.resize(M);
 	Ff.setZero();
 
+	const int n = static_cast<int>(x_.size()) - 1;
 	for (int i = 0; i < M; ++i)
 	{
-		int m = i - (M-1) / 2;
-		for (int j = 1; j < x_.size(); ++j)
+		const int m = i - (M-1) / 2;
+		const scalex* phase = phase_.data() + static_cast<size_t>(i) * n;
+		const scalar* damp = damp_.data() + static_cast<size_t>(i) * n;
+		scalex sum = 0;
+		for (int j = 0; j < n; ++j)
 		{
-			scalar x1 = x_(j);
-			scalar x0 = x_(j-1);
-			if (m == 0)
-			{
-				Ff(i) += f(j-1) / d_ * (x1 - x0);
-			}
-			else
-			{
-				Ff(i) += f(j-1) / d_ * exp(-scalex(0, m*Pi*(x1 + x0)/d_))
-				* sinc(m * (x1 - x0) / d_) * (x1 - x0);			
-			}
+			// 演算の順序は表を使わない式と同じ (結果をビット単位で変えない)
+			if (m == 0) sum += f(j) / d_ * (x_(j+1) - x_(j));
+			else sum += f(j) / d_ * phase[j] * damp[j] * (x_(j+1) - x_(j));
+		}
+		Ff(i) = sum;
+	}
+}
+
+// 位相 exp(−iπm(x1+x0)/d) と sinc(m(x1−x0)/d) は f によらない。2D の層では同じ座標で
+// 行の数だけ solve() が呼ばれるので、1 回だけ計算して使い回す
+void FourierSolver1D::prepare(int M)
+{
+	if (M == tableM_) return;
+	const int n = static_cast<int>(x_.size()) - 1;
+	phase_.resize(static_cast<size_t>(M) * n);
+	damp_.resize(static_cast<size_t>(M) * n);
+	for (int i = 0; i < M; ++i)
+	{
+		const int m = i - (M-1) / 2;
+		for (int j = 0; j < n; ++j)
+		{
+			const scalar x1 = x_(j+1), x0 = x_(j);
+			const size_t k = static_cast<size_t>(i) * n + j;
+			phase_[k] = (m == 0) ? scalex(1) : exp(-scalex(0, m*Pi*(x1 + x0)/d_));
+			damp_[k] = (m == 0) ? scalar(1) : std::real(sinc(m * (x1 - x0) / d_));
 		}
 	}
+	tableM_ = M;
 }
 
 // assume the first and the last coordinate is not moving
