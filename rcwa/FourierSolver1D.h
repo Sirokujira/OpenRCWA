@@ -1,6 +1,7 @@
 #pragma once
 #include "defns.h"
 #include <Eigen/Core>
+#include <vector>
 
 #include "Parameterization.h"
 
@@ -9,6 +10,11 @@ class FourierSolver1D
 private:
     Eigen::VectorXs x_;
 	scalar d_;
+	// solve() の重み (次数 M × セル)。M が変わったときだけ作り直す
+	int tableM_ = -1;
+	std::vector<scalex> phase_;
+	std::vector<scalar> damp_;
+	void prepare(int M);
     
 public:
 	FourierSolver1D(const Eigen::VectorXs& x, scalar d): 

@@ -408,8 +408,10 @@ rcwaraster = <n>                                    # 円・楕円・傾いた�
     面積加重は Fourier 係数が格子に対して **2 次**で収束する (円の係数の解析解
     `2f·J1(Gr)/(Gr)` との差: 64 等分 2.2e-4、128 等分 5.6e-5。階段近似は 1 次で
     不規則、128 等分で 7e-4)。
-  - コスト: 層の Fourier 変換は (格子のセル数)² に比例する。既定 64 等分で
-    Nx = Ny = 4 の 1 周波数が 0.5 秒程度。`rcwaraster` は 4..1024。
+  - コスト: 層の Fourier 変換は格子のセル数 (x × y) × 次数に比例する。セルごとの位相と
+    sinc は最初の 1 回だけ計算し、前の行 (列) と同じ断面は変換と逆行列を使い回す
+    (`FourierSolver1D::prepare`、`FourierSolver2D::solve`。演算の順序は変えていないので
+    結果はビット一致)。ふつうは固有値計算の方が重い。`rcwaraster` は 4..1024。
   - 検証は `tests/test_rcwa_input.cpp` の `test_shape_raster` (面積・折り返し・
     和集合・転置・Fourier 係数の解析解と 2 次収束) と `ci/check_rcwa_ofd_shapes.py`
     (周期を覆う円 = eps1 の一様層、極小の円 = eps2 の一様層、C4 で TE = TM、

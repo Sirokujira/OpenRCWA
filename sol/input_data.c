@@ -720,7 +720,7 @@ int input_data(FILE *fp)
 				return 1;
 			}
 		}
-		/* 上限は共通格子のセル数 (層の Fourier 変換のコストは nx²·ny²) */
+		/* 上限は共通格子のセル数 (層の Fourier 変換のコストは nx·ny × 次数) */
 		if ((RcwaRaster < 4) || (RcwaRaster > 1024)) {
 			printf("%s\n", "*** rcwaraster must be within 4..1024");
 			return 1;
