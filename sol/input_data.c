@@ -751,12 +751,16 @@ int input_data(FILE *fp)
 				/* 傾いた矩形: 外接する長方形の半幅が周期以下 (円の半径と同じ制限。
 				   NaN の角度もここで弾く) */
 				const double c = fabs(cos(q->angle)), s = fabs(sin(q->angle));
-				if (!(q->rx * c + q->ry * s <= RcwaPeriod) ||
+				if (!isfinite(q->cx) || !isfinite(q->cy) ||
+				    !(q->rx > 0) || !(q->ry > 0) ||
+				    !(q->rx * c + q->ry * s <= RcwaPeriod) ||
 				    !(q->rx * s + q->ry * c <= RcwaPeriodY)) {
 					printf("*** invalid rcwashape data #%d"
-					       " (the turned rect is too large for the period)\n", p + 1);
+					       " (0 < wx, 0 < wy, and the turned rect must fit"
+					       " twice the period)\n", p + 1);
 					return 1;
 				}
+				continue;   /* rx, ry は傾いた軸の半幅なので周期と直接は比べない */
 			}
 			if (!isfinite(q->cx) || !isfinite(q->cy) ||
 			    !(q->rx > 0) || !(q->ry > 0) ||

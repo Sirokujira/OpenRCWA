@@ -316,7 +316,7 @@ planewave = <theta[deg]> <phi[deg]> <pol>           # 従来の書き方 (rcwain
 rcwashape = <layer(1..)> circle  <cx[m]> <cy[m]> <r[m]>          # 層の断面の円 (2D 格子)
 rcwashape = <layer(1..)> ellipse <cx[m]> <cy[m]> <rx[m]> <ry[m]> # 楕円
 rcwashape = <layer(1..)> rect    <cx[m]> <cy[m]> <wx[m]> <wy[m]> [<angle[deg]>] # 矩形 (全幅)。十字は 2 つ書く。angle は反時計回り
-rcwaraster = <n>                                    # 円・楕円の層の格子 (1 軸のセル数、既定 64)
+rcwaraster = <n>                                    # 円・楕円・傾いた矩形の層の格子 (1 軸のセル数、既定 64)
 ```
 
 - **2D 格子**: `rcwa` に `Ny period_y` を足すと 2D になる (省略時は従来の 1D)。

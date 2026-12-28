@@ -254,7 +254,7 @@ def main():
                 ("rect_nan", base + [f"rcwashape = 2 rect {circ} {0.2 * P} nan"],
                  "invalid rcwashape data"),
                 ("rect_turn", base + [f"rcwashape = 2 rect {c} {c} {1.5 * P} {1.5 * P} 45"],
-                 "too large for the period"),
+                 "must fit twice the period"),
                 ("ell_a", base + [f"rcwashape = 2 ellipse {circ} {0.2 * P} 30"],
                  "invalid rcwashape data"),
                 ("raster_lo", base + ["rcwaraster = 2"], "rcwaraster must be within"),
@@ -334,6 +334,14 @@ def main():
         check(diff(p30, w30) > 1e-3, "回す向きが逆なら異なる", failures)
         check(max(cons(d45), cons(p30)) < TOL,
               f"R + T = 1: {max(cons(d45), cons(p30)):.1e}", failures)
+        # 細長い周期: 傾いた軸の半幅が短い方の周期を超えても、外接長方形が収まれば解ける
+        slim = f"2 {0.4 * P} 2 {1.6 * P}"
+        s80, _, _ = solve(orcwa, work, "slim80", stack(4, 1),
+                          [f"rcwashape = 2 rect {0.2 * P} {0.8 * P} {1.2 * P} {0.2 * P} 80"], slim)
+        s10, _, _ = solve(orcwa, work, "slim10", stack(4, 1),
+                          [f"rcwashape = 2 rect {0.2 * P} {0.8 * P} {0.2 * P} {1.2 * P} -10"], slim)
+        check(diff(s80, s10) < TOL, f"細長い周期で 80° と縦横を替えた -10° が一致: "
+              f"{diff(s80, s10):.1e}", failures)
         # 正方格子 (周期 Λ) の L 字に近い非対称な模様を −45° 回した座標で書く。周期は
         # √2Λ 角で 2 個入る。誘電率の差を小さくして打ち切りの誤差を抑える
         h = math.sqrt(0.5)
