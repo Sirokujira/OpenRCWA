@@ -505,15 +505,16 @@ int input_data(FILE *fp)
 		else if (!strcmp(strkey, "rcwashape")) {
 			/* rcwashape = <layer(1..)> circle  <cx> <cy> <r>
 			   rcwashape = <layer(1..)> ellipse <cx> <cy> <rx> <ry>  [m]
-			   rcwashape = <layer(1..)> rect    <cx> <cy> <wx> <wy>  [m] (全幅) */
+			   rcwashape = <layer(1..)> rect    <cx> <cy> <wx> <wy>  [m] (全幅) [<angle> [deg]] */
 			const int circle  = (ntoken >= 4) && !strcmp(token[3], "circle");
 			const int ellipse = (ntoken >= 4) && !strcmp(token[3], "ellipse");
 			const int rect    = (ntoken >= 4) && !strcmp(token[3], "rect");
 			if ((!circle && !ellipse && !rect) || (circle && (ntoken != 7)) ||
-			    ((ellipse || rect) && (ntoken != 8))) {
+			    (ellipse && (ntoken != 8)) ||
+			    (rect && (ntoken != 8) && (ntoken != 9))) {
 				printf("*** invalid rcwashape data #%d"
 				       " (layer circle cx cy r | layer ellipse cx cy rx ry |"
-				       " layer rect cx cy wx wy)\n",
+				       " layer rect cx cy wx wy [angle])\n",
 				       NRcwaShape + 1);
 				return 1;
 			}
@@ -528,6 +529,23 @@ int input_data(FILE *fp)
 			if (rect) {   /* 全幅 → 半幅 */
 				s->rx *= 0.5;
 				s->ry *= 0.5;
+			}
+			s->angle = 0;
+			if (ntoken == 9) {
+				/* 180° で元に戻る。90° の倍数は軸に平行な矩形へ直し、辺を格子に
+				   入れて厳密に表す (角度の無い行と同じ経路) */
+				double a = fmod(atof(token[8]), 180.0);
+				if (a < 0) a += 180.0;
+				if ((a < 1e-9) || (180.0 - a < 1e-9)) {
+					a = 0;
+				}
+				else if (fabs(a - 90.0) < 1e-9) {
+					const double w = s->rx;
+					s->rx = s->ry;
+					s->ry = w;
+					a = 0;
+				}
+				s->angle = a * (4.0 * atan(1.0) / 180.0);
 			}
 			NRcwaShape++;
 		}
@@ -721,13 +739,28 @@ int input_data(FILE *fp)
 				       p + 1, NRcwaLayer - 1);
 				return 1;
 			}
-			if ((q->type == RCWA_SHAPE_RECT) &&
+			if ((q->type == RCWA_SHAPE_RECT) && (q->angle == 0) &&
 			    (!isfinite(q->cx) || !isfinite(q->cy) ||
 			     !(q->rx > 0) || !(q->ry > 0) ||
 			     (2 * q->rx > RcwaPeriod) || (2 * q->ry > RcwaPeriodY))) {
 				printf("*** invalid rcwashape data #%d"
 				       " (0 < wx <= period_x, 0 < wy <= period_y)\n", p + 1);
 				return 1;
+			}
+			if (q->angle != 0) {
+				/* 傾いた矩形: 外接する長方形の半幅が周期以下 (円の半径と同じ制限。
+				   NaN の角度もここで弾く) */
+				const double c = fabs(cos(q->angle)), s = fabs(sin(q->angle));
+				if (!isfinite(q->cx) || !isfinite(q->cy) ||
+				    !(q->rx > 0) || !(q->ry > 0) ||
+				    !(q->rx * c + q->ry * s <= RcwaPeriod) ||
+				    !(q->rx * s + q->ry * c <= RcwaPeriodY)) {
+					printf("*** invalid rcwashape data #%d"
+					       " (0 < wx, 0 < wy, and the turned rect must fit"
+					       " twice the period)\n", p + 1);
+					return 1;
+				}
+				continue;   /* rx, ry は傾いた軸の半幅なので周期と直接は比べない */
 			}
 			if (!isfinite(q->cx) || !isfinite(q->cy) ||
 			    !(q->rx > 0) || !(q->ry > 0) ||

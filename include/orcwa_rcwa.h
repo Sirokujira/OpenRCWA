@@ -57,25 +57,28 @@ extern rcwapole_t   *RcwaPole;
 /* 層断面の円・楕円・矩形 (rcwashape キー 1 行 = 1 形状)。
      rcwashape = <layer(1..)> circle  <cx[m]> <cy[m]> <r[m]>
      rcwashape = <layer(1..)> ellipse <cx[m]> <cy[m]> <rx[m]> <ry[m]>
-     rcwashape = <layer(1..)> rect    <cx[m]> <cy[m]> <wx[m]> <wy[m]>  (全幅)
+     rcwashape = <layer(1..)> rect    <cx[m]> <cy[m]> <wx[m]> <wy[m]> [<angle[deg]>]
+                 (全幅。angle = 中心のまわりの反時計回りの回転、省略時 0)
    形状を 1 つ以上持つ層は、形状の和集合の内側が eps1・外側が eps2 になり、
    rcwalayer の fill / fill_y (矩形) は使わない。2D 格子 (rcwa に Ny Λy) 専用。
    形状は周期で折り返す (中心が端にある円は隣の周期にも現れる)。
-   矩形は辺の位置を全層共通の格子に足すので厳密に表せる (十字は矩形 2 つ)。
-   円・楕円があるときブリッジは周期を RcwaRaster 等分した格子を全層共通に足し、境界のセルは
+   軸に平行な矩形は辺の位置を全層共通の格子に足すので厳密に表せる (十字は矩形 2 つ)。
+   90° の倍数の回転も軸に平行な矩形になる。それ以外の角度の矩形は円・楕円と同じ扱い。
+   円・楕円・傾いた矩形があるときブリッジは周期を RcwaRaster 等分した格子を全層共通に足し、境界のセルは
    形状が占める面積の割合で誘電率を混ぜる (f·eps1 + (1−f)·eps2)。 */
 #define RCWA_SHAPE_ELLIPSE 1   /* 円は rx = ry の楕円として持つ */
-#define RCWA_SHAPE_RECT    2   /* 軸に平行な矩形。rx, ry は半幅 (wx/2, wy/2) */
+#define RCWA_SHAPE_RECT    2   /* 矩形。rx, ry は半幅 (wx/2, wy/2) */
 typedef struct {
 	int    layer;      /* 層番号 (0 始まり。入力は 1 始まり) */
 	int    type;       /* RCWA_SHAPE_ELLIPSE / RCWA_SHAPE_RECT */
 	double cx, cy;     /* 中心 [m] (周期内の座標。範囲外は周期で折り返す) */
 	double rx, ry;     /* 半径 [m] (0 < rx <= Λx, 0 < ry <= Λy)。矩形は半幅 (全幅 <= 周期) */
+	double angle;      /* 矩形の回転 [rad] (0 = 軸に平行、反時計回り)。円・楕円は 0 */
 } rcwashape_t;
 
 extern int          NRcwaShape;
 extern rcwashape_t  *RcwaShape;
-extern int          RcwaRaster;      /* 円・楕円の層の格子の 1 軸あたりのセル数 (rcwaraster、既定 64) */
+extern int          RcwaRaster;      /* 円・楕円・傾いた矩形の層の格子の 1 軸あたりのセル数 (rcwaraster、既定 64) */
 
 extern int          NRcwaHarmonics;  /* x 方向の空間高調波次数 Nx (計算次数は 2Nx+1) */
 extern double       RcwaPeriod;      /* x 方向の格子周期 Λx [m] */

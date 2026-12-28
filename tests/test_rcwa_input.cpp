@@ -2359,6 +2359,40 @@ static void test_shape_raster()
         CHECK(din < 1e-12, "rect inside a circle does not change the union (diff " << din << ")");
     }
 
+    // 傾いた矩形: Fourier 係数が回した sinc 関数と一致する (角度の符号・縦横・周期の
+    // 折り返しの確認)。周期は x と y で違う値、中心は端の近く
+    {
+        const double wx = 0.6, wy = 0.25, py = 1.4, cx = 0.9, cy = 0.1;
+        const std::vector<double> ex = uniformEdges(L, 128), ey = uniformEdges(py, 128);
+        auto sinc = [](double v) { return v == 0 ? 1.0 : std::sin(v) / v; };
+        for (const double deg : {30.0, 45.0, 90.0, 120.0, -20.0}) {
+            RcwaEllipse q;
+            q.cx = cx; q.cy = cy; q.rx = wx / 2; q.ry = wy / 2; q.rect = true;
+            q.angle = deg * M_PI / 180;
+            const std::vector<double> cv = ellipseCoverage({q}, ex, ey, L, py);
+            double worst = 0;
+            for (int m = -2; m <= 2; ++m)
+                for (int n = -2; n <= 2; ++n) {
+                    const double gx = 2 * M_PI * m / L, gy = 2 * M_PI * n / py;
+                    const double gu = gx * std::cos(q.angle) + gy * std::sin(q.angle);
+                    const double gv = -gx * std::sin(q.angle) + gy * std::cos(q.angle);
+                    const std::complex<double> exact =
+                        wx * wy / (L * py) * sinc(gu * wx / 2) * sinc(gv * wy / 2)
+                        * std::exp(std::complex<double>(0, -(gx * cx + gy * cy)));
+                    worst = std::max(worst, std::abs(coverageFourier(cv, ex, ey, m, n) - exact));
+                }
+            CHECK(worst < 2e-4, "turned rect " << deg << " deg: Fourier error " << worst);
+        }
+        // 45° の矩形は x ↔ y の入れ替えで変わらない (厳密)
+        RcwaEllipse d;
+        d.cx = 0.5; d.cy = 0.5; d.rx = 0.35; d.ry = 0.1; d.rect = true; d.angle = M_PI / 4;
+        const std::vector<double> cd = ellipseCoverage({d}, e, e, L, L);
+        double dt = 0;
+        for (int j = 0; j < R; ++j)
+            for (int i = 0; i < R; ++i) dt = std::max(dt, std::fabs(cd[j * R + i] - cd[i * R + j]));
+        CHECK(dt < 1e-12, "45 deg rect is symmetric under x <-> y (diff " << dt << ")");
+    }
+
     // Fourier 係数 vs 解析解 (中心 (0.5, 0.5) の位相 exp(−iπ(m+n)) = (−1)^(m+n))。
     // 面積加重は格子に対して 2 次で収束する (実測 R=64: 2.2e-4, R=128: 5.6e-5)。
     // 中心判定の階段近似は 1 次で不規則 (R=128 で 7e-4)

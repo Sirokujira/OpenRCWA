@@ -123,9 +123,12 @@ rcwaincidence = 0 0
 # 円・楕円・矩形の層 (任意、2D 格子のみ): 形状の内側が eps1、外側が eps2 (fill は使わない)
 #   rcwashape = <layer> circle  <cx[m]> <cy[m]> <r[m]>
 #   rcwashape = <layer> ellipse <cx[m]> <cy[m]> <rx[m]> <ry[m]>
-#   rcwashape = <layer> rect    <cx[m]> <cy[m]> <wx[m]> <wy[m]>  (全幅。十字は 2 つ書く)
+#   rcwashape = <layer> rect    <cx[m]> <cy[m]> <wx[m]> <wy[m]> [<angle[deg]>]
+#                                (全幅。十字は 2 つ書く。angle は反時計回りの回転、省略時 0)
 #   周期で折り返す (端の円は隣にも出る)。同じ層に複数書くと和集合。
-#   rcwaraster = <n> で円・楕円の層の格子 (1 軸のセル数、既定 64) を変えられる
+#   rcwaraster = <n> で円・楕円・傾いた矩形の層の格子 (1 軸のセル数、既定 64) を
+#   変えられる。これらの層は境界のセルを面積の割合で混ぜる近似なので、値を変えて収束を
+#   確かめる (軸に平行な矩形は厳密で、この値によらない)
 # 波長は frequency1 から lambda = c/f で決まる
 frequency1 = 4.3e14 7.5e14 16
 ```

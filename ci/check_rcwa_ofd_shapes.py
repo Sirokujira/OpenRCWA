@@ -3,8 +3,9 @@
 
     rcwashape  = <layer(1..)> circle  <cx[m]> <cy[m]> <r[m]>
     rcwashape  = <layer(1..)> ellipse <cx[m]> <cy[m]> <rx[m]> <ry[m]>
-    rcwashape  = <layer(1..)> rect    <cx[m]> <cy[m]> <wx[m]> <wy[m]>   (全幅)
-    rcwaraster = <n>     (円・楕円の層の格子の 1 軸あたりのセル数、既定 64)
+    rcwashape  = <layer(1..)> rect    <cx[m]> <cy[m]> <wx[m]> <wy[m]> [<angle[deg]>]
+                                       (全幅。angle = 反時計回りの回転、省略時 0)
+    rcwaraster = <n>     (円・楕円・傾いた矩形の層の格子の 1 軸あたりのセル数、既定 64)
 
 形状を持つ層は、形状の和集合の内側が eps1・外側が eps2 (rcwalayer の fill は
 使わない)。境界のセルは形状が占める面積の割合で誘電率を混ぜる。orcwa を実際に
@@ -29,6 +30,9 @@
  10. 矩形: rcwalayer の fill / fill_y の矩形と一致 (1D 線格子も)、平行移動で
      一致、rcwaraster に依存しない。十字 (矩形 2 つ) は TE = TM・R + T = 1 で、
      同じ十字を補集合 (eps を入れ替えた角の矩形) で書いても一致。
+ 11. 傾いた矩形: 0 / 90 / 180° は軸に平行な矩形とバイト単位で同じ。45° は法線入射で
+     TE = TM、鏡映 (角度と φ の符号を反転) で一致、R + T = 1。正方格子の十字を、
+     45° 回した座標の周期 (√2Λ 角に 2 個) と入射面で解いた値と一致する。
 
     python3 ci/check_rcwa_ofd_shapes.py --orcwa bin/orcwa
 
@@ -245,6 +249,14 @@ def main():
                 ("rect_0", base + [f"rcwashape = 2 rect {circ} 0"], "invalid rcwashape data"),
                 ("rect_big", base + [f"rcwashape = 2 rect {circ} {1.01 * P}"],
                  "invalid rcwashape data"),
+                ("rect_m", base + [f"rcwashape = 2 rect {circ} {0.2 * P} 30 1"],
+                 "invalid rcwashape data"),
+                ("rect_nan", base + [f"rcwashape = 2 rect {circ} {0.2 * P} nan"],
+                 "invalid rcwashape data"),
+                ("rect_turn", base + [f"rcwashape = 2 rect {c} {c} {1.5 * P} {1.5 * P} 45"],
+                 "must fit twice the period"),
+                ("ell_a", base + [f"rcwashape = 2 ellipse {circ} {0.2 * P} 30"],
+                 "invalid rcwashape data"),
                 ("raster_lo", base + ["rcwaraster = 2"], "rcwaraster must be within"),
                 ("raster_hi", base + ["rcwaraster = 2000"], "rcwaraster must be within"),
                 ("raster_n", base + ["rcwaraster = 64 2"], "invalid rcwaraster data"),
@@ -298,6 +310,58 @@ def main():
         mix, _, _ = solve(orcwa, work, "mix_shapes", stack(4, 1),
                           cross + [f"rcwashape = 2 circle 0 0 {0.12 * P}"] + inc)
         check(cons(mix) < TOL, f"十字と円の混在で R + T = 1: {cons(mix):.1e}", failures)
+
+        print("[11] 傾いた矩形")
+        low = f"2 {P} 2 {P}"      # 次数によらず成り立つ比較なので低い次数で速く済ませる
+        bar = lambda wx, wy, tail="": [f"rcwashape = 2 rect {c} {c} {wx * P} {wy * P}{tail}"]
+        inc = ["rcwaincidence = 30 20"]
+        _, b0, _ = solve(orcwa, work, "bar0", stack(4, 1), bar(0.7, 0.25) + inc, low)
+        _, b90, _ = solve(orcwa, work, "bar90", stack(4, 1), bar(0.25, 0.7) + inc, low)
+        for name, spec, ref in (("t0", bar(0.7, 0.25, " 0"), b0), ("t180", bar(0.7, 0.25, " 180"), b0),
+                                ("t90", bar(0.7, 0.25, " 90"), b90),
+                                ("tm90", bar(0.7, 0.25, " -90"), b90)):
+            _, raw, tlog = solve(orcwa, work, name, stack(4, 1), spec + inc, low)
+            check(raw == ref and "exact edges" in tlog,
+                  f"{spec[0].split()[-1]}° は軸に平行な矩形と同じ (バイト単位)", failures)
+        d45, _, _ = solve(orcwa, work, "t45", stack(4, 1), bar(0.7, 0.25, " 45"), low)
+        tm = diff(d45, d45, ("R_TE", "T_TE"), ("R_TM", "T_TM"))
+        check(tm < TOL, f"45° は法線入射で TE = TM: {tm:.1e}", failures)
+        p30, _, _ = solve(orcwa, work, "t30", stack(4, 1), bar(0.7, 0.25, " 30") + inc, low)
+        m30, _, _ = solve(orcwa, work, "tm30", stack(4, 1),
+                          bar(0.7, 0.25, " -30") + ["rcwaincidence = 30 -20"], low)
+        w30, _, _ = solve(orcwa, work, "tw30", stack(4, 1), bar(0.7, 0.25, " -30") + inc, low)
+        check(diff(p30, m30) < TOL, f"鏡映で一致: {diff(p30, m30):.1e}", failures)
+        check(diff(p30, w30) > 1e-3, "回す向きが逆なら異なる", failures)
+        check(max(cons(d45), cons(p30)) < TOL,
+              f"R + T = 1: {max(cons(d45), cons(p30)):.1e}", failures)
+        # 細長い周期: 傾いた軸の半幅が短い方の周期を超えても、外接長方形が収まれば解ける
+        slim = f"2 {0.4 * P} 2 {1.6 * P}"
+        s80, _, _ = solve(orcwa, work, "slim80", stack(4, 1),
+                          [f"rcwashape = 2 rect {0.2 * P} {0.8 * P} {1.2 * P} {0.2 * P} 80"], slim)
+        s10, _, _ = solve(orcwa, work, "slim10", stack(4, 1),
+                          [f"rcwashape = 2 rect {0.2 * P} {0.8 * P} {0.2 * P} {1.2 * P} -10"], slim)
+        check(diff(s80, s10) < TOL, f"細長い周期で 80° と縦横を替えた -10° が一致: "
+              f"{diff(s80, s10):.1e}", failures)
+        # 正方格子 (周期 Λ) の L 字に近い非対称な模様を −45° 回した座標で書く。周期は
+        # √2Λ 角で 2 個入る。誘電率の差を小さくして打ち切りの誤差を抑える
+        h = math.sqrt(0.5)
+        arms = ((0.5, 0.5, 0.7, 0.2), (0.65, 0.5, 0.2, 0.7))
+        flat = [f"rcwashape = 2 rect {x * P} {y * P} {wx * P} {wy * P}" for x, y, wx, wy in arms]
+        turned = [f"rcwashape = 2 rect {(x + k + y) * h * P} {(y - x - k) * h * P} "
+                  f"{wx * P} {wy * P} -45" for k in (0, 1) for x, y, wx, wy in arms]
+        q = 2 * h * P
+        for th, ph in ((0, 0), (25, 15)):
+            sq, _, _ = solve(orcwa, work, f"lat{th}", stack(2.25, 1),
+                             flat + [f"rcwaincidence = {th} {ph}"])
+            tq, _, _ = solve(orcwa, work, f"lat45{th}", stack(2.25, 1),
+                             turned + [f"rcwaincidence = {th} {ph - 45}"], f"6 {q} 6 {q}")
+            keys = KEYS
+            if th == 0:       # 法線入射では偏波の基準も 45° 回るので、TE と TM の和で比べる
+                fold = lambda rows: [{"R": r["R_TE"] + r["R_TM"], "T": r["T_TE"] + r["T_TM"]}
+                                     for r in rows]
+                sq, tq, keys = fold(sq), fold(tq), ("R", "T")
+            dl = diff(sq, tq, keys, keys)
+            check(dl < 1e-3, f"格子ごと 45° 回した計算と一致 (θ={th}): {dl:.1e}", failures)
 
     if failures:
         print(f"NG: {len(failures)} 件")
