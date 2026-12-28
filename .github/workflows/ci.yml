@@ -120,6 +120,11 @@ jobs:
           sh ci/check_slab_rt.sh "$GITHUB_WORKSPACE/bin/orcwa" \
             "$GITHUB_WORKSPACE/bin/orcwa_post" /tmp/smoke-slab
 
+      # 発熱量密度の絶対値 : 損失板の吸収率 (電気・磁気・分散材料)。check_ploss.py は
+      # 上限しか見ないので、H の単位と平面波の入射界の抜けはこちらで見る。
+      - name: Plane wave — slab absorption (P_loss) vs analytic
+        run: python3 ci/check_slab_loss.py "$GITHUB_WORKSPACE/bin/orcwa" /tmp/smoke-slab-loss
+
       - name: Smoke test — RCWA (grating sample)
         run: |
           mkdir -p /tmp/smoke-rcwa && cp data/sample/grating.ofd /tmp/smoke-rcwa/

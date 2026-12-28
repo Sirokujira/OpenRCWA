@@ -249,6 +249,11 @@ GUI (OpenFDTD-X) は入力ファイルのあるディレクトリへ `cd` して
 - 空気 (ID 0) も PEC (ID 1) も `esgm = msgm = 0`。PEC は `C1 = C2 = 0` で E が 0 に
   固定されるため、完全導体は電力を消費しないモデルになる。
 - 係数 1/2 は `cEx_r` 等が波高値 (peak) の位相子であることを前提にする。
+- **FDTD の H は η0 (376.73 Ω) 倍した値**なので、H の項は η0² で割る。HDF5 の `H` も
+  η0 倍のまま (A/m にするには η0 で割る)。
+- **平面波入射は散乱界で解く**ので、DFT 配列にも HDF5 の `E` / `H` にも入射界は入っていない。
+  `P_loss` は成分の定義位置の入射界を足した全界で計算する。
+- 分散材料 (type = 2) は ε の虚部を σ_e = ω ε0 ε'' に直して使う。
 - **旧実装の壊れ方** (2026-08 に修正): `material_id = 0` (= 空気) の導電率を全セルに
   使い、磁気損失を `mu'' = 1e-3` のマジック定数にしていた。そのため無損失の
   `dipole.ofd` でも最大 2.5e11 W/m^3 を返していた。さらに結果を捨てるだけの
@@ -260,6 +265,8 @@ GUI (OpenFDTD-X) は入力ファイルのあるディレクトリへ `cd` して
 python3 ci/check_ploss.py lossless time_series_data.h5
 # 損失材あり (lossy_block.ofd): 材料のある場所にだけ立つ / E・H から決まる上限を超えない
 python3 ci/check_ploss.py lossy --sigma-e 0.5 --sigma-m 0.3 time_series_data.h5
+# 絶対値: 損失板の吸収率を解析解と比較 (電気・磁気・分散材料、±1%)
+python3 ci/check_slab_loss.py "$PWD/bin/orcwa" /tmp/slab-loss
 ```
 
 - `P_loss` は**直列 / MPI / CUDA / CUDA+MPI の 4 ビルドすべてが出力する**。

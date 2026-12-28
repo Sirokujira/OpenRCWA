@@ -142,6 +142,8 @@ ctest --test-dir build
   実装は `sol/powerloss.c` に 1 本化。
 - 無損失入力 (`dipole.ofd` = PEC+空気) では**全セル厳密に 0** になること。
   旧実装は材料 0 固定 + `mu''=1e-3` のマジック定数で 2.5e11 W/m^3 を返していた。
+- **H は η0 倍した値なので H の項は η0² で割る。平面波は散乱界で解くので入射界を足す。
+  分散材料は ε の虚部を σ_e に直す** (検証 `ci/check_slab_loss.py`、損失板の吸収率)。
 - 検証は `ci/check_ploss.py lossless|lossy`。損失材ありのサンプルは
   `data/sample/lossy_block.ofd`。
 - `P_loss` は直列 / MPI / CUDA / CUDA+MPI の 4 ビルドすべてが出す。

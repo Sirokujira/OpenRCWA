@@ -28,6 +28,7 @@ import numpy as np
 # 損失が「材料のある場所に限られている」と見なす非ゼロセルの割合の上限。
 # 修正前の実装は場のある全セルが非ゼロになった (実測 91%)。
 # 正しい実装では損失ブロックの体積ぶんだけ (同じ入力で実測 2.6%)。
+ETA0 = 376.730313  # 真空の波動インピーダンス [ohm]
 LOCALIZED_MAX_FRACTION = 0.5
 
 
@@ -104,9 +105,10 @@ def check_lossy(f, sigma_e, sigma_m):
     # 最大値を超えないので、これを上回ったら材料の引き方が間違っている。
     e2 = np.sum(e * e, axis=2)
     h2 = np.sum(h * h, axis=2)
-    upper = 0.5 * sigma_e * e2 + 0.5 * sigma_m * h2
+    # H は eta0 倍した値 (|E| と同じ単位) なので eta0^2 で割る。
+    upper = 0.5 * sigma_e * e2 + 0.5 * sigma_m * h2 / ETA0 ** 2
     excess = p - upper
-    tol = 1e-9 * np.maximum(upper, 1.0)
+    tol = 1e-9 * upper
     bad = int(np.count_nonzero(excess > tol))
     if bad:
         problems.append(
