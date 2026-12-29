@@ -431,17 +431,24 @@ void RCWASolver::evaluateScatterMatrix(
 			// clog << "phiMinus: " << phiMinus(1200) << endl;	
 		}
 
-		waveRud = phiMinus.asDiagonal() * Rud * phiMinus.asDiagonal();
-		waveTdd = Tdd * phiMinus.asDiagonal();
+		// 最初の界面では Rud = 0、Tdd = 1 なので積を省く
+		if (i > 0)
+		{
+			waveRud = phiMinus.asDiagonal() * Rud * phiMinus.asDiagonal();
+			waveTdd = Tdd * phiMinus.asDiagonal();
+		}
 
 		// debug
 		// MatrixXcs waveTuu = phiMinus.asDiagonal() * Tuu;
 
 		int interfaceIndex = interfaceMap_[index-1];
-		MatrixXcs F = interfacesE_[interfaceIndex]
-		+ interfacesE_[interfaceIndex] * waveRud;
-		MatrixXcs G = interfacesH_[interfaceIndex]
-		- interfacesH_[interfaceIndex] * waveRud;
+		MatrixXcs F = interfacesE_[interfaceIndex];
+		MatrixXcs G = interfacesH_[interfaceIndex];
+		if (i > 0)
+		{
+			F += interfacesE_[interfaceIndex] * waveRud;
+			G -= interfacesH_[interfaceIndex] * waveRud;
+		}
 
 		// clog << "interface index: " << interfaceIndex << endl;
 		// clog << "interface E: " << interfacesE_[interfaceIndex](0, 0) << endl;
@@ -458,7 +465,10 @@ void RCWASolver::evaluateScatterMatrix(
 		Rud = - 2. * G * tau;
 		Rud.diagonal().array() += scalar(1.0);
 
-		Tdd = 2. * waveTdd * tau;
+		if (i > 0)
+			Tdd = 2. * waveTdd * tau;
+		else
+			Tdd = 2. * tau;
 
 		// clog << "waveTdd: " << waveTdd(240, 1200) << endl;
 		// clog << "tau: " << tau(1200, 1235) << endl;
@@ -535,13 +545,8 @@ void RCWASolver::evaluateInterfaces(
 			}
 			else
 			{
-				CompleteOrthogonalDecomposition<MatrixXcs> solverE(
-					layers_[i1]->eigvecE());
-				interfaceE = solverE.solve(layers_[i2]->eigvecE());
-
-				CompleteOrthogonalDecomposition<MatrixXcs> solverH(
-					layers_[i1]->eigvecH());
-				interfaceH = solverH.solve(layers_[i2]->eigvecH());
+				interfaceE = layers_[i1]->solveEigvecE(layers_[i2]->eigvecE());
+				interfaceH = layers_[i1]->solveEigvecH(layers_[i2]->eigvecH());
 			}
 
 			interfacesE.push_back(interfaceE);

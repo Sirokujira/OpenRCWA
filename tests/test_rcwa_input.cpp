@@ -2133,6 +2133,49 @@ static void test_magnetic_grazing_order()
 }
 
 // ============================================================
+// Test 37c: 誘電率がほぼ 0 の一様な層
+//   空気 / 厚さ d・ε→0 の膜 / ガラスの法線入射。ε = 0 の膜の中では E が z の 1 次式、
+//   H が一定なので、特性行列は M = [[1, -i k0 d], [0, 1]] となり
+//   r = (1 − n − i n k0 d) / (1 + n − i n k0 d)。
+// ============================================================
+static void test_epsilon_near_zero_slab()
+{
+    static const char* name = "test_epsilon_near_zero_slab";
+    int prev_fails = g_fails;
+
+    const double n = 1.5, kd = 2.0 * M_PI * 0.1 / 0.4;
+    const std::complex<double> i(0, 1);
+    const double ref = std::norm((1.0 - n - i * n * kd) / (1.0 + n - i * n * kd));
+    for (const char* eps : {"0", "1e-15", "1e-13", "1e-8", "1e-5"}) {
+        std::ostringstream os;
+        os << "OpenRCWA 4 2\n"
+              "title = epsilon near zero\n"
+              "xmesh = -2.5e-07 10 2.5e-07\n"
+              "ymesh = -2.5e-07 10 2.5e-07\n"
+              "zmesh = -5e-07 10 0.0 10 1e-07 10 6e-07\n"
+              "material = 1 2.25 0 1 0\n"
+              "material = 1 1 0 1 0\n"
+              "material_eps = 3 " << eps << " 0\n"
+              "geometry = 2 1 -2.5e-07 2.5e-07 -2.5e-07 2.5e-07 -5e-07 0\n"
+              "geometry = 3 1 -2.5e-07 2.5e-07 -2.5e-07 2.5e-07 0 1e-07\n"
+              "planewave = 0 0 1\n"
+              "pbc = 1 1 0\n"
+              "rcwaorder = 2 0\n"
+              "wavelength = 0.4\n"
+              "end\n";
+        auto res = solve("enz", os.str());
+        if (res.empty()) { ++g_fails; continue; }
+        std::cout << "  eps=" << eps << ": R=" << res[0].R << " T=" << res[0].T
+                  << " (analytic R=" << ref << ")\n";
+        CHECK(std::abs(res[0].R - ref) < 1e-4, "eps~0 slab: analytic R");
+        CHECK(std::abs(res[0].R + res[0].T - 1.0) < 1e-6, "eps~0 slab: R+T=1");
+    }
+
+    if (g_fails == prev_fails) std::cout << "PASS: " << name << "\n";
+    else                       std::cout << "FAIL: " << name << "\n";
+}
+
+// ============================================================
 // Test 38: material_mu キーワードと磁気損失 (msgm)
 //   - material_mu = m mur [mui] が material 行の amur を上書きする
 //   - 磁気導電率 msgm > 0 で吸収が生じる (A > 0)
@@ -2513,6 +2556,7 @@ int main()
     test_device_image_output();
     test_magnetic_material();
     test_magnetic_grazing_order();
+    test_epsilon_near_zero_slab();
     test_material_mu_keyword();
     test_shape_raster();
 

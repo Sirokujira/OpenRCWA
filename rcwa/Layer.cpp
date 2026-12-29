@@ -263,7 +263,11 @@ void Layer::solve(const Eigen::MatrixXcs& Kx,
     const bool uniform = (eps_.array() == eps_(0, 0)).all()
         && (!isMagnetic_ || (mu_.array() == mu_(0, 0)).all());
     const scalex mu = isMagnetic_ ? mu_(0, 0) : scalex(1);
-    if (!uniform || !solver.solveUniform(lambda, eps_(0, 0), mu, Kx, Ky, eigvecE_, eigvecH_, gamma_))
+    isUniformSolution_ = uniform
+        && solver.solveUniform(lambda, eps_(0, 0), mu, Kx, Ky, eigvecE_, eigvecH_, gamma_);
+    if (isUniformSolution_)
+        invH_ = std::abs(eps_(0, 0) * mu) > 1e-3 ? -mu / eps_(0, 0) : scalex(0);
+    else
     {
         MatrixXcs F, G;
         waveEqnCoeff(Kx, Ky, lambda, nx, ny, F, G);
@@ -477,6 +481,11 @@ void Layer::generatePlaneWave(
 	VectorXcs s(2*nDim);
 	s.head(nDim) = px * delta;
 	s.tail(nDim) = py * delta;
+	if (isUniformSolution_)
+	{
+		c = s;
+		return;
+	}
 
 	MatrixXcs Wref = eigvecE_;
 	BDCSVD<MatrixXcs> csolver(Wref, ComputeThinU | ComputeThinV);
@@ -491,6 +500,27 @@ void Layer::getHarmonics(
 	harmonics = eigvecE_ * c;
 }
 
+MatrixXcs Layer::solveEigvecE(const MatrixXcs& rhs) const
+{
+	if (isUniformSolution_) return rhs;
+	return CompleteOrthogonalDecomposition<MatrixXcs>(eigvecE_).solve(rhs);
+}
+
+MatrixXcs Layer::solveEigvecH(const MatrixXcs& rhs) const
+{
+	if (!isUniformSolution_ || invH_ == scalex(0))
+		return CompleteOrthogonalDecomposition<MatrixXcs>(eigvecH_).solve(rhs);
+
+	// eigvecH_ は次数ごとの 2×2 (4 つの対角ブロック)
+	const Index n = eigvecH_.rows() / 2;
+	MatrixXcs x(rhs.rows(), rhs.cols());
+	x.topRows(n) = eigvecH_.topLeftCorner(n, n).diagonal().asDiagonal() * rhs.topRows(n);
+	x.topRows(n) += eigvecH_.topRightCorner(n, n).diagonal().asDiagonal() * rhs.bottomRows(n);
+	x.bottomRows(n) = eigvecH_.bottomLeftCorner(n, n).diagonal().asDiagonal() * rhs.topRows(n);
+	x.bottomRows(n) += eigvecH_.bottomRightCorner(n, n).diagonal().asDiagonal() * rhs.bottomRows(n);
+	return invH_ * x;
+}
+
 void Layer::setSolutions(
 	const Eigen::MatrixXcs& eigvecE,
 	const Eigen::MatrixXcs& eigvecH,
@@ -498,6 +528,7 @@ void Layer::setSolutions(
 {
 	eigvecE_ = eigvecE;
 	eigvecH_ = eigvecH;
+	isUniformSolution_ = false;
 	gamma_ = gamma;
 
 	isSolved_ = true;
