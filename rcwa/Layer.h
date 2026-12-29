@@ -23,6 +23,12 @@ private:
 	Eigen::MatrixXcs eigvecH_;
 	Eigen::VectorXcs gamma_;
 
+	// solveUniform で解いた層なら true (eigvecE_ は単位行列)。このとき
+	// eigvecH_ の 2 乗は −ε/μ なので、逆行列は invH_ · eigvecH_ (invH_ = −μ/ε)。
+	// εμ が 0 に近いと nonZeroKz2 の置き換えでこの関係が崩れるので使わない (invH_ = 0)
+	bool isUniformSolution_ = false;
+	scalex invH_ = 0;
+
 	scalar lambda_ = 0;  // 直近の solve() で用いた波長 (k0 の復元用)
 
 public:
@@ -119,6 +125,11 @@ public:
 	const Eigen::VectorXcs& gamma() const { return gamma_; }
 	const Eigen::MatrixXcs& eigvecE() const { return eigvecE_; }
 	const Eigen::MatrixXcs& eigvecH() const { return eigvecH_; }
+
+	// 固有ベクトル行列を左辺とする方程式の解 eigvecE⁻¹ rhs、eigvecH⁻¹ rhs。
+	// 一様な層は分解をせず式で求める
+	Eigen::MatrixXcs solveEigvecE(const Eigen::MatrixXcs& rhs) const;
+	Eigen::MatrixXcs solveEigvecH(const Eigen::MatrixXcs& rhs) const;
 
 	void setSolutions(
 		const Eigen::MatrixXcs& eigvecE,
