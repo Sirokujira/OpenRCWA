@@ -2176,6 +2176,80 @@ static void test_epsilon_near_zero_slab()
 }
 
 // ============================================================
+// Test 37d: 鏡像対称による分割 (solveByMirrorSymmetry) が全体の解と一致するか
+//   同じ構造を 2 通りに解き、次数別の反射・透過の振幅を比べる。
+// ============================================================
+static void test_mirror_symmetry()
+{
+    static const char* name = "test_mirror_symmetry";
+    int prev_fails = g_fails;
+
+    // セル格子 12×8 の柱。sx, sy = 柱の位置、skew = 対称を壊す 1 セル
+    auto pillar = [](int nx, int ny, int sx, int sy, bool skew, scalex in) {
+        Eigen::VectorXs x = Eigen::VectorXs::LinSpaced(nx + 1, 0.0, 0.6);
+        Eigen::VectorXs y = Eigen::VectorXs::LinSpaced(ny + 1, 0.0, 0.5);
+        Eigen::MatrixXcs e = Eigen::MatrixXcs::Constant(ny, nx, scalex(1));
+        if (sx >= 0)
+            for (int j = 0; j < 3; ++j)
+                for (int i = 0; i < 5; ++i) e((sy + j) % ny, (sx + i) % nx) = in;
+        if (skew) e((sy + 3) % ny, sx % nx) = in;
+        return Layer(x, y, e);
+    };
+    auto film = [&](scalar eps) {
+        Layer l = pillar(12, 8, -1, 0, false, 1);
+        for (int j = 0; j < 8; ++j) l.setEps(j, Eigen::VectorXcs::Constant(12, scalex(eps)));
+        return l;
+    };
+    struct Case { const char* what; int sx, sy; bool skew; int sx2; scalar kx, ky; int ny; scalex eps; bool used; };
+    const Case cases[] = {
+        { "normal, 2 mirrors",      2, 1, false, 2, 0.0, 0.0, 2, scalex(6, 0),     true  },
+        { "wraps around the cell", 10, 6, false, 10, 0.0, 0.0, 2, scalex(6, 0.3),  true  },
+        { "oblique in xz",          2, 1, false, 2, 3.0, 0.0, 2, scalex(6, 0),     true  },
+        { "oblique in yz",          2, 1, false, 2, 0.0, 3.0, 2, scalex(-10, 1.5), true  },
+        { "1D orders",              2, 1, false, 2, 3.0, 0.0, 0, scalex(6, 0),     true  },
+        { "x mirrors differ",       2, 1, false, 4, 0.0, 0.0, 2, scalex(6, 0),     true  },
+        { "x mirrors differ, yz",   2, 1, false, 4, 0.0, 3.0, 2, scalex(6, 0),     false },
+        { "conical",                2, 1, false, 2, 2.0, 1.0, 2, scalex(6, 0),     false },
+        { "no mirror",              2, 1, true,  2, 0.0, 0.0, 2, scalex(6, 0),     false },
+    };
+    for (const Case& c : cases) {
+        const scalar lambda = 0.8, k0 = 2 * Pi / lambda;
+        RCWASolver s(3, c.ny);
+        s.disablePML();
+        s.addLayer(film(1.0));
+        s.addLayer(pillar(12, 8, c.sx, c.sy, c.skew, c.eps));
+        s.addLayer(film(2.0));
+        s.addLayer(pillar(12, 8, c.sx2, c.sy, false, c.eps));
+        s.addLayer(film(2.25));
+        s.setBlochWavevector(c.kx, c.ky);
+        const std::vector<int> stack = { 0, 1, 2, 3, 4 };
+        const std::vector<scalar> thick = { 0.0, 0.3, 0.1, 0.2, 0.0 };
+        Eigen::Matrix<scalex, 2, Eigen::Dynamic> inc(2, 2);
+        inc << scalex(0.6, 0), scalex(0, 1), scalex(0, 0.8), scalex(0.2, 0);
+        Eigen::MatrixXcs r, t;
+        const bool used = s.solveByMirrorSymmetry(lambda, stack, thick, inc, r, t);
+        CHECK(used == c.used, "mirror symmetry: used exactly when it applies");
+        if (!used) continue;
+        s.solve(lambda, stack, thick);
+        scalar worst = 0;
+        for (int k = 0; k < 2; ++k) {
+            Eigen::VectorXcs ci, rA, tA, rB, tB;
+            Eigen::VectorXs R, T, R2, T2;
+            s.generateHorizontalPlaneWave(inc(0, k), inc(1, k), 0, ci);
+            s.scatterPlaneWave(ci, 0, 4, k0, R, T, &rA, &tA);
+            s.planeWaveEfficiency(r.col(k), t.col(k), 0, 4, k0, R2, T2, &rB, &tB);
+            worst = std::max({ worst, (rA - rB).cwiseAbs().maxCoeff(), (tA - tB).cwiseAbs().maxCoeff(),
+                               (R - R2).cwiseAbs().maxCoeff(), (T - T2).cwiseAbs().maxCoeff() });
+        }
+        std::cout << "  " << c.what << ": max difference " << worst << "\n";
+        CHECK(worst < 1e-8, "mirror symmetry: same amplitudes as the full solution");
+    }
+
+    if (g_fails == prev_fails) std::cout << "PASS: " << name << "\n";
+    else                       std::cout << "FAIL: " << name << "\n";
+}
+
+// ============================================================
 // Test 38: material_mu キーワードと磁気損失 (msgm)
 //   - material_mu = m mur [mui] が material 行の amur を上書きする
 //   - 磁気導電率 msgm > 0 で吸収が生じる (A > 0)
@@ -2557,6 +2631,7 @@ int main()
     test_magnetic_material();
     test_magnetic_grazing_order();
     test_epsilon_near_zero_slab();
+    test_mirror_symmetry();
     test_material_mu_keyword();
     test_shape_raster();
 

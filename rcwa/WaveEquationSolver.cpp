@@ -29,6 +29,33 @@ scalex WaveEquationSolver::nonZeroKz2(scalex kz2, scalar k0, scalex epsMu)
     return std::abs(kz2) < least ? scalex(least) : kz2;
 }
 
+void WaveEquationSolver::uniformModes(
+    scalar lambda, scalex eps, scalex mu,
+    const Eigen::VectorXcs& Kx, const Eigen::VectorXcs& Ky,
+    Eigen::VectorXcs& keff, Eigen::VectorXcs h[4])
+{
+    const Eigen::Index n = Kx.size();
+    const scalar k0 = 2 * Pi / lambda, k02 = k0 * k0;
+    typedef Eigen::Array<scalex, Eigen::Dynamic, 1> ArrayXcs;
+    const ArrayXcs kx = Kx.array(), ky = Ky.array();
+
+    // 次数ごとに PQ = k0² kz²
+    ArrayXcs kz2 = scalex(k02) * eps * mu - kx * kx - ky * ky;
+    for (Eigen::Index i = 0; i < n; ++i)
+        kz2(i) = nonZeroKz2(kz2(i), k0, eps * mu);
+
+    keff = (scalex(k02) * kz2).matrix().unaryExpr(GammaSqrtOp());
+    const ArrayXcs inv = (keff.array() * mu).inverse();
+
+    // E は次数ごとの Ex と Ey、H = Q E / keff (Q は Layer::waveEqnCoeff と同じ)。
+    // k0² ε μ は kz² + kx² + ky² で書く。k0² ε μ − kx² を直接引くと、kz² を
+    // 置き換えた次数で 0 になり、H が特異になる
+    h[0] = (-kx * ky * inv).matrix();
+    h[1] = (-(kz2 + ky * ky) * inv).matrix();
+    h[2] = ((kz2 + kx * kx) * inv).matrix();
+    h[3] = (kx * ky * inv).matrix();
+}
+
 bool WaveEquationSolver::solveUniform(
     scalar lambda, scalex eps, scalex mu,
     const Eigen::MatrixXcs& Kx, const Eigen::MatrixXcs& Ky,
@@ -39,29 +66,16 @@ bool WaveEquationSolver::solveUniform(
     if (!Kx.isDiagonal(0) || !Ky.isDiagonal(0)) return false;
 
     const Eigen::Index n = Kx.rows();
-    const scalar k0 = 2 * Pi / lambda, k02 = k0 * k0;
-    typedef Eigen::Array<scalex, Eigen::Dynamic, 1> ArrayXcs;
-    const ArrayXcs kx = Kx.diagonal().array(), ky = Ky.diagonal().array();
-
-    // 次数ごとに PQ = k0² kz²
-    ArrayXcs kz2 = scalex(k02) * eps * mu - kx * kx - ky * ky;
-    for (Eigen::Index i = 0; i < n; ++i)
-        kz2(i) = nonZeroKz2(kz2(i), k0, eps * mu);
-
+    VectorXcs k, h[4];
+    uniformModes(lambda, eps, mu, Kx.diagonal(), Ky.diagonal(), k, h);
     keff.resize(2*n);
-    keff.head(n) = (scalex(k02) * kz2).matrix().unaryExpr(GammaSqrtOp());
-    keff.tail(n) = keff.head(n);
-    const ArrayXcs inv = (keff.head(n).array() * mu).inverse();
-
-    // E は次数ごとの Ex と Ey、H = Q E / keff (Q は Layer::waveEqnCoeff と同じ)。
-    // k0² ε μ は kz² + kx² + ky² で書く。k0² ε μ − kx² を直接引くと、kz² を
-    // 置き換えた次数で 0 になり、H が特異になる
+    keff << k, k;
     eigvecE.setIdentity(2*n, 2*n);
     eigvecH.setZero(2*n, 2*n);
-    eigvecH.topLeftCorner(n, n).diagonal() = (-kx * ky * inv).matrix();
-    eigvecH.topRightCorner(n, n).diagonal() = (-(kz2 + ky * ky) * inv).matrix();
-    eigvecH.bottomLeftCorner(n, n).diagonal() = ((kz2 + kx * kx) * inv).matrix();
-    eigvecH.bottomRightCorner(n, n).diagonal() = (kx * ky * inv).matrix();
+    eigvecH.topLeftCorner(n, n).diagonal() = h[0];
+    eigvecH.topRightCorner(n, n).diagonal() = h[1];
+    eigvecH.bottomLeftCorner(n, n).diagonal() = h[2];
+    eigvecH.bottomRightCorner(n, n).diagonal() = h[3];
     return true;
 }
 

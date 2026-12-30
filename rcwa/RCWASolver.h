@@ -170,6 +170,31 @@ public:
 		Eigen::VectorXcs* rAmp = nullptr,   // 次数別の複素振幅 [Ex; Ey; Ez]
 		Eigen::VectorXcs* tAmp = nullptr);  // (3·nDim。省略可、単位振幅の入射に対する比)
 
+	// 上の後半。反射・透過の横電場の次数別振幅 rxy, txy ([Ex; Ey]) から効率を求める
+	void planeWaveEfficiency(
+		const Eigen::VectorXcs& rxy,
+		const Eigen::VectorXcs& txy,
+		int refLayerType,
+		int trnLayerType,
+		scalar k0,
+		Eigen::VectorXs& REF,
+		Eigen::VectorXs& TRN,
+		Eigen::VectorXcs* rAmp = nullptr,
+		Eigen::VectorXcs* tAmp = nullptr);
+
+	// 鏡像対称な構造を、偶奇の組ごとの小さな行列で解く (MirrorSymmetry.cpp)。
+	// 全層が共通の鏡像面を持ち、入射面がその面に含まれる軸 (ky0 = 0 なら y、
+	// kx0 = 0 なら x) を使う。1 軸で行列は 1/2 が 2 組、2 軸なら 1/4 が 2 組で済む。
+	// incident の列 = 入射の横電場 (px, py)。rxy, txy は列ごとの [Ex; Ey]。
+	// 使える対称性が無ければ何もせず false (solve() で解くこと)
+	bool solveByMirrorSymmetry(
+		scalar lambda,
+		const std::vector<int>& layerStack,
+		const std::vector<scalar>& thickness,
+		const Eigen::Matrix<scalex, 2, Eigen::Dynamic>& incident,
+		Eigen::MatrixXcs& rxy,
+		Eigen::MatrixXcs& txy);
+
 	bool isLayerSolved() const { return isLayerSolved_; }
 	bool isInterfaceSolved() const { return isInterfaceSolved_; }
 	bool isScatterMatrixSolved() const { return isScatterMatrixSolved_; }

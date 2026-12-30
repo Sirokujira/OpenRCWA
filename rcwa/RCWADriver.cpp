@@ -330,16 +330,25 @@ std::vector<RCWAResult> runRCWA(const RCWAProblem& prob, std::string& err,
                 thickness[s]  = slabThick[s];
             }
 
-            solver.solve(lambda, layerStack, thickness);
-
+            // 場の出力には全次数の固有ベクトルが要るので、そのときは対称性を使わない
+            const bool wantsField = fieldReq && !fieldSaved && fieldReq->wantsAnything();
+            Eigen::Matrix<scalex, 2, Eigen::Dynamic> incident(2, 1);
+            incident << px, py;
+            MatrixXcs rxy, txy;
             VectorXcs cInc;
-            solver.generateHorizontalPlaneWave(px, py, refLayer, cInc);
-
             VectorXs REF, TRN;
-            solver.scatterPlaneWave(cInc, refLayer, trnLayer, k0, REF, TRN);
+            if (!wantsField && solver.solveByMirrorSymmetry(lambda, layerStack, thickness,
+                                                            incident, rxy, txy)) {
+                solver.planeWaveEfficiency(rxy.col(0), txy.col(0), refLayer, trnLayer,
+                                           k0, REF, TRN);
+            } else {
+                solver.solve(lambda, layerStack, thickness);
+                solver.generateHorizontalPlaneWave(px, py, refLayer, cInc);
+                solver.scatterPlaneWave(cInc, refLayer, trnLayer, k0, REF, TRN);
+            }
 
             // 断面出力 (最初の波長のみ)
-            if (fieldReq && !fieldSaved && fieldReq->wantsAnything()) {
+            if (wantsField) {
                 if (!fieldReq->path.empty()) {
                     std::vector<std::pair<int, scalex>> inputCoeffs;
                     for (int i = 0; i < cInc.size(); ++i)

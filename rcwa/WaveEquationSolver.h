@@ -30,4 +30,11 @@ public:
             Eigen::MatrixXcs& eigvecE,
             Eigen::MatrixXcs& eigvecH,
             Eigen::VectorXcs& keff) const;
+
+        // 上の式の中身。次数ごと (kx, ky) の keff と、H の固有ベクトルの 2×2
+        // h = {HxEx, HxEy, HyEx, HyEy}
+        static void uniformModes(
+            scalar lambda, scalex eps, scalex mu,
+            const Eigen::VectorXcs& kx, const Eigen::VectorXcs& ky,
+            Eigen::VectorXcs& keff, Eigen::VectorXcs h[4]);
 };
