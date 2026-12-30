@@ -447,6 +447,12 @@ rcwaraster = <n>                                    # 円・楕円・傾いた�
   R が 1 % 以上飛ぶ)。H は置き換えた後の kz² から計算する。
   界面では E の固有ベクトルが単位行列、H の 2 乗が −ε/μ であることを使い、分解を省く
   (`Layer::solveEigvecE` / `solveEigvecH`。|εμ| ≤ 1e-3 では H だけ従来の分解)。
+- **鏡像対称による分割** (`rcwa/MirrorSymmetry.cpp`、`RCWASolver::solveByMirrorSymmetry`):
+  全層が共通の鏡像面を持ち、その軸の Bloch 波数が 0 なら、次数 ±n の和と差に分けて解く。
+  1 軸で行列は半分が 2 組、2 軸なら 1/4 が 2 組。近似ではなく、`solve()` との差は丸め誤差。
+  使えないとき (対称でない、円錐入射、磁性、PML、場の出力) は `solve()` で解く。
+  `solve()` の物理や層の扱い (P, Q、一様な層、漸化式) を変えたら**両方に入れる**
+  (`test_mirror_symmetry` が両者を比べる)。`orcwa.log` に `mirror symmetry : used / none` が出る。
 - 固有値ソルバーは `rcwa/MKLEigenSolver.hpp` の 3 分岐
   (MKL / LAPACKE / Eigen フォールバック)。**±m 次数の縮退固有値**で
   固有ベクトル基底が不良条件になり回折効率が発散する事象があるため、

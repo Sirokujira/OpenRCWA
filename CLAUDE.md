@@ -99,6 +99,8 @@ ctest --test-dir build
   固有ベクトル基底が不良条件になり回折効率が発散する事象があるため、
   Eigen 経路には対角への非一様微小摂動 (~1e-11·‖A‖)、LAPACKE 経路には
   残差検算 ‖A·V−V·D‖ + Eigen 解き直しが入っている。**外さない**。
+- 鏡像対称な構造は `rcwa/MirrorSymmetry.cpp` が偶奇に分けて解く (`solve()` と同じ答え)。
+  層の扱いや漸化式を変えるときは `solve()` と両方を直す。詳細は `AGENTS.md`。
 - `EIGEN_DONT_PARALLELIZE` は OpenMP との競合回避。外さない。
 - エネルギー保存 (R+T=1) チェックを新機能でも維持する。
 - LAPACKE 経路は相対残差 ≤ 1e-8 を毎回検算し、外れたら Eigen で解き直す。

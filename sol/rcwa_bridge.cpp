@@ -369,7 +369,17 @@ extern "C" int rcwa_run(FILE *fp_log)
 		const double kx0 = k0 * n_inc * std::sin(thetaRad) * std::cos(phiRad);
 		const double ky0 = k0 * n_inc * std::sin(thetaRad) * std::sin(phiRad);
 		solver.setBlochWavevector(kx0, ky0);
-		solver.solve(lambda, stack, thickness);
+		/* 鏡像対称なら偶奇の組に分けて解く (数倍〜数十倍速い)。無ければ従来どおり */
+		Eigen::Matrix<scalex, 2, Eigen::Dynamic> incident(2, 2);
+		incident << teX, tmX, teY, tmY;
+		Eigen::MatrixXcs rxy, txy;
+		const bool mirrored = solver.solveByMirrorSymmetry(lambda, stack, thickness,
+		                                                   incident, rxy, txy);
+		if (!mirrored) solver.solve(lambda, stack, thickness);
+		if (ifreq == 0) {
+			sprintf(str, "RCWA : mirror symmetry : %s", mirrored ? "used" : "none");
+			monitor1(fp_log, str);
+		}
 
 		/* 次数 (m, n) が入射側 / 透過側の半無限媒質で伝搬するか (格子方程式)。
 		   エバネッセント次数の効率は解析的には 0 だが、複素平方根の実装によっては
@@ -394,11 +404,16 @@ extern "C" int rcwa_run(FILE *fp_log)
 		for (int pol = 0; pol < 2; pol++) {
 			const double px = (pol == 0) ? teX : tmX;
 			const double py = (pol == 0) ? teY : tmY;
-			Eigen::VectorXcs cInc;
-			solver.generateHorizontalPlaneWave(px, py, 0, cInc);
 			Eigen::VectorXs REF, TRN;
-			solver.scatterPlaneWave(cInc, 0, NRcwaLayer - 1, k0, REF, TRN,
-			                        &rAmp[pol], &tAmp[pol]);
+			if (mirrored) {
+				solver.planeWaveEfficiency(rxy.col(pol), txy.col(pol), 0, NRcwaLayer - 1,
+				                           k0, REF, TRN, &rAmp[pol], &tAmp[pol]);
+			} else {
+				Eigen::VectorXcs cInc;
+				solver.generateHorizontalPlaneWave(px, py, 0, cInc);
+				solver.scatterPlaneWave(cInc, 0, NRcwaLayer - 1, k0, REF, TRN,
+				                        &rAmp[pol], &tAmp[pol]);
+			}
 			R[pol] = REF.sum();
 			T[pol] = TRN.sum();
 			if (((size_t)REF.size() == nOrd) && ((size_t)TRN.size() == nOrd)) {

@@ -1818,6 +1818,20 @@ void RCWASolver::scatterPlaneWave(
 	layers_[refLayerType]->getHarmonics(cref, rxy);
 	layers_[trnLayerType]->getHarmonics(ctrn, txy);
 
+	planeWaveEfficiency(rxy, txy, refLayerType, trnLayerType, k0, REF, TRN, rAmp, tAmp);
+}
+
+void RCWASolver::planeWaveEfficiency(
+	const Eigen::VectorXcs& rxy,
+	const Eigen::VectorXcs& txy,
+	int refLayerType,
+	int trnLayerType,
+	scalar k0,
+	VectorXs& REF,
+	VectorXs& TRN,
+	VectorXcs* rAmp,
+	VectorXcs* tAmp)
+{
 	int nDim = nx_ * ny_;
 	VectorXcs rx = rxy.head(nDim);
 	VectorXcs ry = rxy.tail(nDim);
