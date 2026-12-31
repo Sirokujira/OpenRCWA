@@ -13,7 +13,7 @@ subprocess として起動されます。
   `rcwa/RCWASolver` (平面波回折) で層スタックを解き、周波数掃引の
   回折効率を `rcwa_efficiency.csv` (TE/TM 両偏波の R, T) と
   `rcwa_orders.csv` (回折次数ごと) に出力します。斜め入射・円錐回折、
-  1D / 2D 格子 (層ごとに矩形 1 つ)、複素誘電率と Lorentz 分散に対応します。
+  1D / 2D 格子 (層ごとに矩形 1 つ、2D では円・楕円・矩形の和集合も可)、複素誘電率と Lorentz 分散に対応します。
   ブリッジは `sol/rcwa_bridge.cpp`。Fresnel・Brewster・1/4 波長 AR コート・
   金属薄膜の特性行列法 (解析解) と一致し、`.orcwa` 経路とも一致することを
   CI で常時検証しています (無損失なら R+T=1)。
@@ -25,9 +25,11 @@ subprocess として起動されます。
 `orcwa` の RCWA モード (`.ofd`) では扱えない以下に対応します:
 
 - 任意の直線偏波・円偏波 (`planewave = θ φ pol [psi]`。`.ofd` は TE/TM 固定)
-- 円柱・球などの形状レイヤ、GDSII 由来パターン (`.ofd` は層ごとに矩形 1 つ)
+- 球と、x / y 軸方向の円柱 (`.ofd` は z 方向に一様な円・楕円・矩形の層まで)
 - 磁性材料と導電率による損失 (`material` の amur/msgm/esgm)
 - 断面場 (Ex..Hz) の CSV / 画像出力
+
+GDSII (`.gds`) は `orcwa` / `orcwa_rcwa` のどちらの入力にも使えません。
 
 ```sh
 ./bin/orcwa_rcwa [-o out.csv] [-v] \
@@ -51,7 +53,7 @@ subprocess として起動されます。
 | `sol/` (その他) | FDTD 処理本体 (Yee 更新/境界条件/DFT/出力)。OpenFDTD と同系 + HDF5/熱解析レイヤ (実験的) | 動作 |
 | `rcwa/` | RCWA コア: 層状周期構造の固有値問題 (`FourierSolver1D/2D`, `Layer`, `RCWASolver`)。MKL があれば LAPACKE、無ければ Eigen ソルバへフォールバック | `orcwa` に結線済み |
 | `core/` | RCWA の積分器 (`RCWAIntegrator` / `RedhefferIntegrator` / `DifferentialIntegrator`)。導波モード基底の別系統 | テストからのみ到達可 |
-| `gdstk/` | GDS 形状の取り扱い (gdstk 由来) | rcwa 用 |
+| `gdstk/` | GDSII 読み込みライブラリ (gdstk をベンダリング) | テストからのみ到達可 |
 | `tests/` | RCWA の単体テスト `test_rcwa_input` (解析解比較つき)、`core/` 積分器の回帰テスト `test_core_integrators`、旧ベンチマーク (`test_cpu`, `test_gds_cpu` ほか)。`WITH_RCWA` (既定 ON) | 前 2 本は CTest 登録済み・CI で実行。旧ベンチマークはビルドのみ |
 | `python/` | 入力生成スクリプト (`datalib/sample_rcwa_grating.py` など) | FDTD 前提 |
 | `post/` | ポスト処理 (ev2/ev3、周波数/遠方界/近傍界プロット、HDF5 読込) | 動作 |
